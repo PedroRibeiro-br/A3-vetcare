@@ -25,6 +25,45 @@ import {
   validateEmailAddress,
 } from '../utils/validation';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { VetCareLogo } from './VetCareLogo';
+
+interface AuthBrandPanelProps {
+  imageSrc: string;
+  imageAlt: string;
+  maxWidthClass?: string;
+}
+
+const AuthBrandPanel: React.FC<AuthBrandPanelProps> = ({
+  imageSrc,
+  imageAlt,
+  maxWidthClass = 'w-[230px] sm:w-[330px] lg:w-full lg:max-w-[460px] xl:max-w-[540px] 2xl:max-w-[620px]',
+}) => {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  return (
+    <div className="lg:col-span-5 bg-[#347B55] flex flex-col justify-between pt-6 px-4 sm:pt-10 sm:px-6 lg:pt-12 lg:px-8 pb-0 lg:sticky lg:top-0 lg:h-screen overflow-hidden">
+      <div className="flex justify-center lg:justify-start lg:pl-2 xl:pl-4 shrink-0">
+        <VetCareLogo variant="on-dark" size="lg" />
+      </div>
+
+      <div className="mt-4 sm:mt-6 lg:mt-auto flex justify-center items-end min-h-0">
+        {imgFailed ? (
+          <div className="py-12 px-6 text-center text-white/85 text-sm font-medium">
+            VetCare · Clínica Veterinária
+          </div>
+        ) : (
+          <img
+            src={imageSrc}
+            alt={imageAlt}
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+            className={`${maxWidthClass} max-h-[210px] sm:max-h-[280px] lg:max-h-[64vh] xl:max-h-[68vh] h-auto object-contain object-bottom block select-none`}
+          />
+        )}
+      </div>
+    </div>
+  );
+};
 
 interface LoginViewProps {
   onFirebaseAuthSuccess: (firebaseUser: User) => Promise<void> | void;
@@ -201,42 +240,26 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-white">
-      {/* Left Brand Panel */}
-      <div className="lg:col-span-5 bg-[#347B55] flex flex-col justify-between pt-12 px-6 lg:pt-16 lg:px-8 overflow-hidden">
-        <div className="flex justify-center lg:justify-start lg:pl-4">
-          <img
-            src="/assets/vetcare/logo-on-green.png"
-            alt="VetCare — Clínica Veterinária"
-            referrerPolicy="no-referrer"
-            className="w-64 sm:w-72 h-auto object-contain select-none"
-          />
-        </div>
-
-        <div className="mt-6 lg:mt-auto flex justify-center items-end">
-          <img
-            src="/assets/vetcare/login-puppy.png"
-            alt="Filhote de Golden Retriever da VetCare"
-            referrerPolicy="no-referrer"
-            className="w-full max-w-[320px] lg:max-w-[360px] h-auto object-contain block"
-          />
-        </div>
-      </div>
+      <AuthBrandPanel
+        imageSrc={`${import.meta.env.BASE_URL}assets/vetcare/login-puppy.png`}
+        imageAlt="Filhote de Golden Retriever da VetCare"
+      />
 
       {/* Right Form Panel */}
-      <div className="lg:col-span-7 flex flex-col justify-between p-6 sm:p-10 lg:p-16 bg-white">
+      <div className="lg:col-span-7 flex flex-col justify-between p-4 sm:p-8 lg:p-12 xl:p-16 bg-white">
         <div>
           <button
             type="button"
             onClick={onBackToLanding}
-            className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-[#347B55] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-[#347B55] transition-colors cursor-pointer py-1"
           >
             <ArrowLeft className="w-4 h-4" />
             Voltar à página inicial
           </button>
         </div>
 
-        <div className="w-full max-w-md mx-auto my-10">
-          {notice && !authenticatedEmail && (
+        <div className="w-full max-w-md xl:max-w-lg mx-auto my-6 sm:my-10">
+          {notice && (
             <div className="mb-6 rounded-xl border border-[#58A477] bg-[#EBF5EF] px-4 py-3 text-xs font-medium text-[#235A3A] text-center">
               {notice}
             </div>
@@ -391,7 +414,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-56 h-11 rounded-full bg-[#62A87C] hover:bg-[#347B55] text-slate-950 hover:text-white font-display font-semibold text-base transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#347B55]"
+                className="w-full max-w-[260px] sm:w-56 h-11 rounded-full bg-[#62A87C] hover:bg-[#347B55] text-slate-950 hover:text-white font-display font-semibold text-base transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#347B55]"
               >
                 {isSubmitting
                   ? 'Autenticando...'
@@ -430,17 +453,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
 interface RegisterViewProps {
   pendingGoogleUser?: User | null;
+  notice?: string;
   onFirebaseAuthSuccess: (firebaseUser: User) => Promise<void> | void;
   onFirebaseRegisterSuccess: (
     firebaseUser: User,
     profileData: Partial<Omit<UserAccount, 'id'>>
   ) => Promise<void> | void;
-  onGoToLogin: () => void;
-  onBackToLanding: () => void;
+  onGoToLogin: () => Promise<void> | void;
+  onBackToLanding: () => Promise<void> | void;
 }
 
 export const RegisterView: React.FC<RegisterViewProps> = ({
   pendingGoogleUser,
+  notice,
   onFirebaseAuthSuccess,
   onFirebaseRegisterSuccess,
   onGoToLogin,
@@ -462,6 +487,9 @@ export const RegisterView: React.FC<RegisterViewProps> = ({
   const [error, setError] = useState('');
 
   const todayIso = new Date().toISOString().slice(0, 10);
+  const isGooglePending = Boolean(
+    pendingGoogleUser?.providerData.some((p) => p.providerId === 'google.com')
+  );
 
   useEffect(() => {
     if (pendingGoogleUser) {
@@ -586,56 +614,48 @@ export const RegisterView: React.FC<RegisterViewProps> = ({
 
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-white">
-      {/* Left Brand Panel */}
-      <div className="lg:col-span-5 bg-[#347B55] flex flex-col justify-between pt-12 px-6 lg:pt-16 lg:px-8 overflow-hidden">
-        <div className="flex justify-center lg:justify-start lg:pl-4">
-          <img
-            src="/assets/vetcare/logo-on-green.png"
-            alt="VetCare — Clínica Veterinária"
-            referrerPolicy="no-referrer"
-            className="w-64 sm:w-72 h-auto object-contain select-none"
-          />
-        </div>
-
-        <div className="mt-6 lg:mt-auto flex justify-center items-end">
-          <img
-            src="/assets/vetcare/register-kitten.png"
-            alt="Gatinho laranja da VetCare"
-            referrerPolicy="no-referrer"
-            className="w-full max-w-[310px] lg:max-w-[350px] h-auto object-contain block"
-          />
-        </div>
-      </div>
+      <AuthBrandPanel
+        imageSrc={`${import.meta.env.BASE_URL}assets/vetcare/register-kitten.png`}
+        imageAlt="Gatinho laranja da VetCare"
+        maxWidthClass="w-[225px] sm:w-[320px] lg:w-full lg:max-w-[450px] xl:max-w-[530px] 2xl:max-w-[610px]"
+      />
 
       {/* Right Form Panel */}
-      <div className="lg:col-span-7 flex flex-col justify-between p-6 sm:p-10 lg:p-14 bg-white">
-        <div className="flex items-center justify-between gap-4">
+      <div className="lg:col-span-7 flex flex-col justify-between p-4 sm:p-8 lg:p-12 xl:p-14 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <button
             type="button"
-            onClick={onBackToLanding}
-            className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-[#347B55] transition-colors cursor-pointer"
+            onClick={() => void onBackToLanding()}
+            className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-[#347B55] transition-colors cursor-pointer py-1"
           >
             <ArrowLeft className="w-4 h-4" />
             Página inicial
           </button>
           <button
             type="button"
-            onClick={onGoToLogin}
-            className="text-sm font-semibold text-[#11559E] hover:underline cursor-pointer"
+            onClick={() => void onGoToLogin()}
+            className="text-sm font-semibold text-[#11559E] hover:underline cursor-pointer py-1"
           >
             Já tenho conta · Entrar
           </button>
         </div>
 
-        <div className="w-full max-w-lg mx-auto my-6">
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 text-center mb-6">
+        <div className="w-full max-w-lg xl:max-w-2xl mx-auto my-5 sm:my-6">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 text-center mb-5 sm:mb-6">
             Cadastrar usuário
           </h1>
 
+          {notice && (
+            <div className="mb-4 rounded-xl border border-[#58A477] bg-[#EBF5EF] px-4 py-3 text-xs font-medium text-[#235A3A]">
+              {notice}
+            </div>
+          )}
+
           {pendingGoogleUser && (
             <div className="mb-4 rounded-xl border border-[#58A477] bg-[#EBF5EF] px-4 py-3 text-xs text-[#235A3A]">
-              Conta Google conectada ({pendingGoogleUser.email}). Preencha todos os dados
-              obrigatórios válidos abaixo para criar seu perfil no Firestore.
+              {isGooglePending
+                ? `Conta Google conectada (${pendingGoogleUser.email}). Preencha todos os dados obrigatórios válidos abaixo para criar seu perfil no Firestore.`
+                : `Sessão autenticada (${pendingGoogleUser.email}). Complete os dados obrigatórios abaixo para liberar seu perfil no Firestore.`}
             </div>
           )}
 
@@ -693,7 +713,10 @@ export const RegisterView: React.FC<RegisterViewProps> = ({
                   required
                   maxLength={14}
                   value={cpf}
-                  onChange={(e) => setCpf(formatCpfOrDoc(e.target.value))}
+                  onChange={(e) => {
+                    setCpf(formatCpfOrDoc(e.target.value));
+                    if (error) setError('');
+                  }}
                   placeholder="000.000.000-00"
                   className="w-full h-10 px-3.5 rounded-lg border border-[#347B55]/65 bg-white text-slate-900 text-sm tabular-nums focus:outline-none focus:border-[#347B55] focus:ring-2 focus:ring-[#347B55]/15"
                 />
@@ -709,7 +732,7 @@ export const RegisterView: React.FC<RegisterViewProps> = ({
                   </span>
                   <div className="h-10 px-3.5 rounded-lg border border-[#58A477] bg-[#EBF5EF] text-[#235A3A] text-xs font-semibold flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    Conectado via Google
+                    {isGooglePending ? 'Conectado via Google' : 'E-mail verificado'}
                   </div>
                 </div>
               ) : (
@@ -723,7 +746,10 @@ export const RegisterView: React.FC<RegisterViewProps> = ({
                       type={showPassword ? 'text' : 'password'}
                       required
                       value={senha}
-                      onChange={(e) => setSenha(e.target.value)}
+                      onChange={(e) => {
+                        setSenha(e.target.value);
+                        if (error) setError('');
+                      }}
                       placeholder="Mínimo 6 caracteres"
                       className="w-full h-10 pl-3.5 pr-10 rounded-lg border border-[#347B55]/65 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#347B55] focus:ring-2 focus:ring-[#347B55]/15"
                     />
@@ -752,7 +778,10 @@ export const RegisterView: React.FC<RegisterViewProps> = ({
                   required
                   maxLength={15}
                   value={telefone}
-                  onChange={(e) => setTelefone(formatPhoneBr(e.target.value))}
+                  onChange={(e) => {
+                    setTelefone(formatPhoneBr(e.target.value));
+                    if (error) setError('');
+                  }}
                   placeholder="(00) 90000-0000"
                   className="w-full h-10 px-3.5 rounded-lg border border-[#347B55]/65 bg-white text-slate-900 text-sm tabular-nums focus:outline-none focus:border-[#347B55] focus:ring-2 focus:ring-[#347B55]/15"
                 />
@@ -772,7 +801,10 @@ export const RegisterView: React.FC<RegisterViewProps> = ({
                   min="1900-01-01"
                   max={todayIso}
                   value={dataNascimento}
-                  onChange={(e) => setDataNascimento(e.target.value)}
+                  onChange={(e) => {
+                    setDataNascimento(e.target.value);
+                    if (error) setError('');
+                  }}
                   className="w-full h-10 px-3.5 rounded-lg border border-[#347B55]/65 bg-white text-slate-900 text-sm tabular-nums focus:outline-none focus:border-[#347B55] focus:ring-2 focus:ring-[#347B55]/15"
                 />
               </div>
@@ -827,7 +859,10 @@ export const RegisterView: React.FC<RegisterViewProps> = ({
                   type="text"
                   maxLength={120}
                   value={complemento}
-                  onChange={(e) => setComplemento(e.target.value)}
+                  onChange={(e) => {
+                    setComplemento(e.target.value);
+                    if (error) setError('');
+                  }}
                   placeholder="Apartamento, sala, bloco..."
                   className="w-full h-10 px-3.5 rounded-lg border border-[#347B55]/65 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#347B55] focus:ring-2 focus:ring-[#347B55]/15"
                 />
@@ -843,7 +878,10 @@ export const RegisterView: React.FC<RegisterViewProps> = ({
                   required
                   maxLength={6}
                   value={numero}
-                  onChange={(e) => setNumero(formatHouseNumber(e.target.value))}
+                  onChange={(e) => {
+                    setNumero(formatHouseNumber(e.target.value));
+                    if (error) setError('');
+                  }}
                   placeholder="Nº"
                   className="w-full h-10 px-3.5 rounded-lg border border-[#347B55]/65 bg-white text-slate-900 text-sm tabular-nums focus:outline-none focus:border-[#347B55] focus:ring-2 focus:ring-[#347B55]/15"
                 />
@@ -860,7 +898,7 @@ export const RegisterView: React.FC<RegisterViewProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-56 h-11 rounded-full bg-[#62A87C] hover:bg-[#347B55] text-slate-950 hover:text-white font-display font-semibold text-lg transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#347B55]"
+                className="w-full max-w-[260px] sm:w-56 h-11 rounded-full bg-[#62A87C] hover:bg-[#347B55] text-slate-950 hover:text-white font-display font-semibold text-base sm:text-lg transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#347B55]"
               >
                 {isSubmitting
                   ? 'Salvando...'
@@ -949,32 +987,17 @@ export const EmailVerificationView: React.FC<EmailVerificationViewProps> = ({
 
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-white">
-      <div className="lg:col-span-5 bg-[#347B55] flex flex-col justify-between pt-12 px-6 lg:pt-16 lg:px-8 overflow-hidden">
-        <div className="flex justify-center lg:justify-start lg:pl-4">
-          <img
-            src="/assets/vetcare/logo-on-green.png"
-            alt="VetCare — Clínica Veterinária"
-            referrerPolicy="no-referrer"
-            className="w-64 sm:w-72 h-auto object-contain select-none"
-          />
-        </div>
+      <AuthBrandPanel
+        imageSrc={`${import.meta.env.BASE_URL}assets/vetcare/login-puppy.png`}
+        imageAlt="Filhote de Golden Retriever da VetCare"
+      />
 
-        <div className="mt-6 lg:mt-auto flex justify-center items-end">
-          <img
-            src="/assets/vetcare/login-puppy.png"
-            alt="Filhote de Golden Retriever da VetCare"
-            referrerPolicy="no-referrer"
-            className="w-full max-w-[320px] lg:max-w-[360px] h-auto object-contain block"
-          />
-        </div>
-      </div>
-
-      <div className="lg:col-span-7 flex flex-col justify-between p-6 sm:p-10 lg:p-16 bg-white">
-        <div className="flex items-center justify-between gap-4">
+      <div className="lg:col-span-7 flex flex-col justify-between p-4 sm:p-8 lg:p-12 xl:p-16 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <button
             type="button"
             onClick={onBackToLanding}
-            className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-[#347B55] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-[#347B55] transition-colors cursor-pointer py-1"
           >
             <ArrowLeft className="w-4 h-4" />
             Voltar à página inicial
@@ -982,13 +1005,13 @@ export const EmailVerificationView: React.FC<EmailVerificationViewProps> = ({
           <button
             type="button"
             onClick={() => void onSignOut()}
-            className="text-sm font-semibold text-slate-600 hover:text-red-600 cursor-pointer"
+            className="text-sm font-semibold text-slate-600 hover:text-red-600 cursor-pointer py-1"
           >
             Sair / Usar outra conta
           </button>
         </div>
 
-        <div className="w-full max-w-md mx-auto my-10 text-center space-y-5">
+        <div className="w-full max-w-md xl:max-w-lg mx-auto my-6 sm:my-10 text-center space-y-5">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-[#EBF5EF] border border-[#58A477] text-[#2E734B] flex items-center justify-center">
             <MailCheck className="w-7 h-7" />
           </div>

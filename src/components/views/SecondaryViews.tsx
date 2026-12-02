@@ -51,7 +51,7 @@ import {
 interface ConsultasViewProps {
   appointments: Appointment[];
   animals: Animal[];
-  onAddAppointment: (item: Omit<Appointment, 'id'>) => void;
+  onAddAppointment: (item: Omit<Appointment, 'id'>) => Promise<void> | void;
   onUpdateStatus: (id: string, status: StatusConsulta) => void;
   onDeleteAppointment: (id: string) => void;
 }
@@ -75,6 +75,7 @@ export const ConsultasView: React.FC<ConsultasViewProps> = ({
   const [veterinario, setVeterinario] = useState('Dra. Camila Nogueira');
   const [observacoes, setObservacoes] = useState('');
   const [formError, setFormError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (animals.length === 0) {
@@ -98,10 +99,13 @@ export const ConsultasView: React.FC<ConsultasViewProps> = ({
           c.tipo.toLowerCase().includes(q);
         return matchesStatus && matchesQuery;
       })
-      .sort((a, b) => a.horario.localeCompare(b.horario));
+      .sort((a, b) => {
+        const dateCmp = a.data.localeCompare(b.data);
+        return dateCmp !== 0 ? dateCmp : a.horario.localeCompare(b.horario);
+      });
   }, [appointments, search, statusFilter]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
 
@@ -135,25 +139,32 @@ export const ConsultasView: React.FC<ConsultasViewProps> = ({
       return;
     }
 
-    onAddAppointment({
-      horario: timeRes.formatted,
-      data: dateRes.formatted,
-      animalId: animal.id,
-      animalNome: animal.nome,
-      tutorNome: animal.tutorNome,
-      tipo,
-      veterinario: vetRes.formatted,
-      status: 'Agendada',
-      observacoes: cleanObs,
-    });
-    setObservacoes('');
-    setFormError('');
-    setShowForm(false);
+    setIsSaving(true);
+    try {
+      await onAddAppointment({
+        horario: timeRes.formatted,
+        data: dateRes.formatted,
+        animalId: animal.id,
+        animalNome: animal.nome,
+        tutorNome: animal.tutorNome,
+        tipo,
+        veterinario: vetRes.formatted,
+        status: 'Agendada',
+        observacoes: cleanObs,
+      });
+      setObservacoes('');
+      setFormError('');
+      setShowForm(false);
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : 'Não foi possível agendar a consulta.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   if (showForm) {
     return (
-      <div className="space-y-6 max-w-2xl">
+      <div className="space-y-6 max-w-2xl xl:max-w-3xl">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -169,7 +180,7 @@ export const ConsultasView: React.FC<ConsultasViewProps> = ({
           <h1 className="font-display text-2xl font-bold text-slate-900">Nova Consulta</h1>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 border border-slate-200 rounded-2xl p-6 bg-white" noValidate>
+        <form onSubmit={handleSubmit} className="space-y-4 border border-slate-200 rounded-2xl p-4 sm:p-6 bg-white" noValidate>
           <div>
             <label htmlFor="con-animal" className="block text-sm font-medium text-slate-800 mb-1">
               Animal (Paciente) <span className="text-red-600">*</span>
@@ -193,6 +204,11 @@ export const ConsultasView: React.FC<ConsultasViewProps> = ({
                 ))
               )}
             </select>
+            {animals.length === 0 && (
+              <p className="text-xs text-amber-700 mt-1">
+                Cadastre um animal na aba Animais antes de agendar uma consulta.
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -295,22 +311,23 @@ export const ConsultasView: React.FC<ConsultasViewProps> = ({
             </p>
           )}
 
-          <div className="pt-2 flex justify-end gap-3">
+          <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
             <button
               type="button"
               onClick={() => {
                 setFormError('');
                 setShowForm(false);
               }}
-              className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="w-full sm:w-auto px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="px-6 py-2.5 rounded-lg bg-[#58A477] hover:bg-[#2E734B] text-white text-sm font-semibold cursor-pointer"
+              disabled={isSaving || animals.length === 0}
+              className="w-full sm:w-auto px-6 py-2.5 rounded-lg bg-[#58A477] hover:bg-[#2E734B] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
             >
-              Agendar Consulta
+              {isSaving ? 'Agendando...' : 'Agendar Consulta'}
             </button>
           </div>
         </form>
@@ -320,12 +337,12 @@ export const ConsultasView: React.FC<ConsultasViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">Consultas</h1>
         <button
           type="button"
           onClick={() => setShowForm(true)}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#58A477] hover:bg-[#2E734B] text-white font-display text-sm font-semibold uppercase tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-5 py-2.5 rounded-lg bg-[#58A477] hover:bg-[#2E734B] text-white font-display text-sm font-semibold uppercase tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Agendar Consulta
@@ -333,8 +350,10 @@ export const ConsultasView: React.FC<ConsultasViewProps> = ({
       </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
-          {(['Todas', 'Agendada', 'Confirmada', 'Concluída'] as const).map((st) => (
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start max-w-full">
+          {(
+            ['Todas', 'Agendada', 'Confirmada', 'Em atendimento', 'Concluída', 'Cancelada'] as const
+          ).map((st) => (
             <button
               key={st}
               type="button"
@@ -371,18 +390,18 @@ export const ConsultasView: React.FC<ConsultasViewProps> = ({
           filtered.map((c) => (
             <div
               key={c.id}
-              className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#F6FAF7] transition-colors"
+              className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 hover:bg-[#F6FAF7] transition-colors"
             >
-              <div className="flex items-start sm:items-center gap-4">
-                <div className="px-3 py-2 rounded-lg bg-[#EBF5EF] text-[#235A3A] font-mono text-sm font-bold tabular-nums flex items-center gap-1.5 shrink-0">
+              <div className="flex items-start sm:items-center gap-3 sm:gap-4 min-w-0">
+                <div className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg bg-[#EBF5EF] text-[#235A3A] font-mono text-xs sm:text-sm font-bold tabular-nums flex items-center gap-1.5 shrink-0">
                   <Clock className="w-4 h-4" />
                   {c.horario}
                 </div>
-                <div>
-                  <div className="font-display font-semibold text-base text-slate-900">
+                <div className="min-w-0 flex-1">
+                  <div className="font-display font-semibold text-sm sm:text-base text-slate-900 break-words">
                     {c.animalNome} · {c.tipo}
                   </div>
-                  <div className="text-xs text-slate-500 flex flex-wrap items-center gap-2 mt-0.5">
+                  <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
                     <span>Tutor: {c.tutorNome}</span>
                     <span aria-hidden="true">·</span>
                     <span>{c.veterinario}</span>
@@ -393,12 +412,12 @@ export const ConsultasView: React.FC<ConsultasViewProps> = ({
                     </span>
                   </div>
                   {c.observacoes && (
-                    <p className="text-xs text-slate-600 mt-1">{c.observacoes}</p>
+                    <p className="text-xs text-slate-600 mt-1 break-words">{c.observacoes}</p>
                   )}
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 self-end sm:self-center">
+              <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto pt-1 sm:pt-0">
                 {c.status === 'Concluída' || c.status === 'Cancelada' ? (
                   <span
                     title="Consultas concluídas ou canceladas ficam bloqueadas para alteração."
@@ -474,11 +493,17 @@ export const RelatoriosView: React.FC<RelatoriosViewProps> = ({
 
   const lowStockItems = stock.filter((item) => item.quantidade <= item.estoqueMinimo);
 
-  const handleExportCsv = () => {
+  const buildReportCsvContent = () => {
     const rows = [
       ['Categoria', 'Nome', 'Detalhe', 'Status/Info'],
       ...animals.map((a) => ['Animal', a.nome, `${a.especie} - ${a.raca}`, `Tutor: ${a.tutorNome}`]),
       ...tutors.map((t) => ['Tutor', t.nome, t.cpf, t.telefone]),
+      ...appointments.map((c) => [
+        'Consulta',
+        `${c.animalNome} (${c.tipo})`,
+        `${c.data} ${c.horario}`,
+        `${c.veterinario} · ${c.status}`,
+      ]),
       ...stock.map((s) => [
         'Estoque',
         s.produto,
@@ -486,7 +511,16 @@ export const RelatoriosView: React.FC<RelatoriosViewProps> = ({
         s.quantidade <= s.estoqueMinimo ? 'Estoque baixo' : 'Em estoque',
       ]),
     ];
-    const csvContent = rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n');
+    return (
+      '\uFEFF' +
+      rows
+        .map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(','))
+        .join('\n')
+    );
+  };
+
+  const handleExportCsv = () => {
+    const csvContent = buildReportCsvContent();
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -506,18 +540,7 @@ export const RelatoriosView: React.FC<RelatoriosViewProps> = ({
       if (!getDriveAccessToken()) {
         await signInWithGoogleDrive();
       }
-      const rows = [
-        ['Categoria', 'Nome', 'Detalhe', 'Status/Info'],
-        ...animals.map((a) => ['Animal', a.nome, `${a.especie} - ${a.raca}`, `Tutor: ${a.tutorNome}`]),
-        ...tutors.map((t) => ['Tutor', t.nome, t.cpf, t.telefone]),
-        ...stock.map((s) => [
-          'Estoque',
-          s.produto,
-          `${s.quantidade} ${s.unidade}`,
-          s.quantidade <= s.estoqueMinimo ? 'Estoque baixo' : 'Em estoque',
-        ]),
-      ];
-      const csvContent = rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n');
+      const csvContent = buildReportCsvContent();
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
       const stamp = new Date().toISOString().slice(0, 10);
       const uploaded = await uploadFileToDrive(
@@ -537,19 +560,19 @@ export const RelatoriosView: React.FC<RelatoriosViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">Relatórios</h1>
           <p className="text-sm text-slate-600 mt-1">
             Consolidado operacional de pacientes, tutores, consultas e estoque.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
           <button
             type="button"
             onClick={handleSaveToDrive}
             disabled={isSavingDrive}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#347B55] bg-[#EBF5EF] hover:bg-[#DCEEE3] text-[#286142] text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-[#347B55] bg-[#EBF5EF] hover:bg-[#DCEEE3] text-[#286142] text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
           >
             <HardDrive className="w-4 h-4" />
             {isSavingDrive ? 'Salvando no Drive...' : 'Salvar no Google Drive'}
@@ -557,7 +580,7 @@ export const RelatoriosView: React.FC<RelatoriosViewProps> = ({
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#2E734B] hover:bg-[#235A3A] text-white text-sm font-semibold transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#2E734B] hover:bg-[#235A3A] text-white text-sm font-semibold transition-colors cursor-pointer"
           >
             <Download className="w-4 h-4" />
             Exportar CSV
@@ -649,14 +672,14 @@ export const RelatoriosView: React.FC<RelatoriosViewProps> = ({
           ) : (
             <div className="divide-y divide-slate-100">
               {lowStockItems.map((item) => (
-                <div key={item.id} className="py-3 flex items-center justify-between gap-4 text-sm">
-                  <div>
-                    <div className="font-medium text-slate-900">{item.produto}</div>
+                <div key={item.id} className="py-3 flex items-center justify-between gap-3 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium text-slate-900 truncate">{item.produto}</div>
                     <div className="text-xs text-slate-500">
                       Mínimo recomendado: {item.estoqueMinimo} {item.unidade}
                     </div>
                   </div>
-                  <div className="font-mono font-semibold text-amber-700 tabular-nums">
+                  <div className="font-mono font-semibold text-amber-700 tabular-nums shrink-0">
                     {item.quantidade} {item.unidade}
                   </div>
                 </div>
@@ -797,7 +820,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div className="space-y-6 max-w-3xl xl:max-w-4xl">
       <div>
         <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
           Configurações da Conta
@@ -809,8 +832,8 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-[#F6FAF7] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-0.5">
-          <div className="text-sm font-semibold text-slate-900">
+        <div className="space-y-0.5 min-w-0">
+          <div className="text-sm font-semibold text-slate-900 break-words">
             {isSuperAdmin
               ? 'Sessão administrativa ativa (Super Usuário: admin)'
               : firebaseUser
@@ -828,7 +851,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
         )}
       </div>
 
-      <form onSubmit={handleSubmit} className="border border-slate-200 rounded-2xl p-6 bg-white space-y-4" noValidate>
+      <form onSubmit={handleSubmit} className="border border-slate-200 rounded-2xl p-4 sm:p-6 bg-white space-y-4" noValidate>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label htmlFor="cfg-nome" className="block text-sm font-medium text-slate-800 mb-1">
@@ -1031,25 +1054,25 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
           </div>
         )}
 
-        <div className="pt-2 flex flex-wrap items-center justify-between gap-4">
+        <div className="pt-2 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-4">
           {!isSuperAdmin ? (
             <button
               type="button"
               disabled={isResetting}
               onClick={handleResetClick}
-              className="text-sm font-medium text-slate-600 hover:text-red-600 underline cursor-pointer disabled:opacity-60"
+              className="text-sm font-medium text-slate-600 hover:text-red-600 underline text-center sm:text-left cursor-pointer disabled:opacity-60"
             >
               {isResetting ? 'Recriando banco de dados...' : 'Recriar dados iniciais no Firestore'}
             </button>
           ) : (
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-slate-500 text-center sm:text-left">
               Contas de usuários são gerenciadas na aba Contas (Admin).
             </span>
           )}
           <button
             type="submit"
             disabled={isSaving}
-            className="px-6 py-2.5 rounded-lg bg-[#58A477] hover:bg-[#2E734B] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+            className="w-full sm:w-auto px-6 py-2.5 rounded-lg bg-[#58A477] hover:bg-[#2E734B] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
           >
             {isSaving ? 'Salvando...' : 'Salvar Alterações'}
           </button>

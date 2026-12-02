@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { ClinicNotification, DashboardTab, UserAccount } from '../types';
+import { VetCareLogo } from './VetCareLogo';
 
 interface AppShellProps {
   activeTab: DashboardTab;
@@ -52,6 +53,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 }) => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [headerPetsFailed, setHeaderPetsFailed] = useState(false);
 
   const navItems = isSuperAdmin
     ? [
@@ -81,7 +83,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     setMobileNavOpen(false);
   };
 
-  const SidebarContent = (
+  const renderSidebarContent = (inDrawer = false) => (
     <div className="flex flex-col h-full bg-[#347B55] text-white select-none">
       {/* Top Profile & Notifications Row */}
       <div className="px-5 pt-5 pb-4 flex items-center justify-between gap-3">
@@ -95,20 +97,33 @@ export const AppShell: React.FC<AppShellProps> = ({
           <User className="w-6 h-6" />
         </button>
 
-        <button
-          type="button"
-          onClick={toggleNotif}
-          aria-label="Notificações da clínica"
-          aria-expanded={notifOpen}
-          className="relative p-2.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
-        >
-          <Bell className="w-5 h-5 text-white" />
-          {unreadCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-white text-[#286142] font-mono text-[11px] font-bold flex items-center justify-center tabular-nums">
-              {unreadCount}
-            </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={toggleNotif}
+            aria-label="Notificações da clínica"
+            aria-expanded={notifOpen}
+            className="relative p-2.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <Bell className="w-5 h-5 text-white" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-white text-[#286142] font-mono text-[11px] font-bold flex items-center justify-center tabular-nums">
+                {unreadCount}
+              </span>
+            )}
+          </button>
+
+          {inDrawer && (
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(false)}
+              aria-label="Fechar menu"
+              className="p-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
           )}
-        </button>
+        </div>
       </div>
 
       {/* Navigation Links */}
@@ -155,10 +170,10 @@ export const AppShell: React.FC<AppShellProps> = ({
   );
 
   return (
-    <div className="min-h-screen bg-white flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-white flex flex-col lg:flex-row overflow-x-clip">
       {/* Desktop Fixed Sidebar */}
-      <aside className="hidden lg:block w-[236px] shrink-0 sticky top-0 h-screen z-30">
-        {SidebarContent}
+      <aside className="hidden lg:block w-[236px] xl:w-[252px] shrink-0 sticky top-0 h-screen z-30">
+        {renderSidebarContent(false)}
       </aside>
 
       {/* Mobile Compact Header */}
@@ -206,16 +221,8 @@ export const AppShell: React.FC<AppShellProps> = ({
             onClick={() => setMobileNavOpen(false)}
             aria-hidden="true"
           />
-          <div className="relative w-64 max-w-[82vw] h-full z-10">
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen(false)}
-              aria-label="Fechar menu"
-              className="absolute top-3 right-3 z-20 p-1.5 rounded-lg bg-white/15 text-white cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            {SidebarContent}
+          <div className="relative w-72 max-w-[85vw] h-full z-10">
+            {renderSidebarContent(true)}
           </div>
         </div>
       )}
@@ -231,7 +238,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           <div
             role="dialog"
             aria-label="Central de notificações"
-            className="fixed top-16 inset-x-3 sm:inset-x-auto sm:right-4 sm:w-96 lg:right-auto lg:left-[248px] lg:top-4 max-w-[calc(100vw-24px)] lg:max-w-[calc(100vw-264px)] max-h-[calc(100vh-5rem)] lg:max-h-[calc(100vh-2rem)] flex flex-col bg-white text-slate-900 rounded-xl border border-slate-200 shadow-xl overflow-hidden"
+            className="fixed top-16 inset-x-3 sm:inset-x-auto sm:right-4 sm:w-96 lg:right-auto lg:left-[248px] xl:left-[264px] lg:top-4 max-w-[calc(100vw-24px)] lg:max-w-[calc(100vw-280px)] max-h-[calc(100vh-5rem)] lg:max-h-[calc(100vh-2rem)] flex flex-col bg-white text-slate-900 rounded-xl border border-slate-200 shadow-xl overflow-hidden"
           >
             <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
               <span className="font-display text-sm font-bold text-slate-900">
@@ -294,16 +301,24 @@ export const AppShell: React.FC<AppShellProps> = ({
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col bg-white">
-        {/* Top Pets Banner + Exact Logo (identical to Images 3–8) */}
+        {/* Top Pets Banner + Crisp Vector Logo (exact original layout with 4x transparent PNG) */}
         <div className="bg-white relative overflow-hidden">
-          <div className="w-full pr-4 sm:pr-6 lg:pr-8 flex items-end justify-between gap-4">
-            <div className="relative w-full max-w-[402px] sm:w-[420px] sm:max-w-none md:w-[469px] aspect-[402/96] shrink-0">
-              <img
-                src="/assets/vetcare/header-pets.png"
-                alt="Cães e gatos da clínica VetCare"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-contain object-left-bottom block select-none"
-              />
+          <div className="w-full pr-3 sm:pr-6 lg:pr-8 flex items-end justify-between gap-3">
+            <div className="relative w-full max-w-[340px] sm:w-[360px] sm:max-w-none md:w-[445px] xl:w-[500px] aspect-[402/96] shrink-0">
+              {headerPetsFailed ? (
+                <div className="w-full h-full flex items-center gap-2 text-sm font-medium text-[#286142]">
+                  <PawPrint className="w-5 h-5" />
+                  <span>VetCare · Pacientes da Clínica</span>
+                </div>
+              ) : (
+                <img
+                  src={`${import.meta.env.BASE_URL}assets/vetcare/header-pets.png`}
+                  alt="Cães e gatos da clínica VetCare"
+                  referrerPolicy="no-referrer"
+                  onError={() => setHeaderPetsFailed(true)}
+                  className="w-full h-full object-contain object-left-bottom block select-none"
+                />
+              )}
               {/* Continuous green horizontal line locked to exact image coordinates (rows 61-63 of 96) */}
               <div
                 className="absolute left-[99.5%] w-[200vw] bg-[#347B55] pointer-events-none"
@@ -312,20 +327,15 @@ export const AppShell: React.FC<AppShellProps> = ({
               />
             </div>
 
-            <div className="relative z-10 shrink-0 hidden sm:block mb-[41px] md:mb-[46px]">
-              <img
-                src="/assets/vetcare/header-logo.png"
-                alt="VetCare — Clínica Veterinária"
-                referrerPolicy="no-referrer"
-                className="h-12 md:h-14 w-auto object-contain block select-none"
-              />
+            <div className="relative z-10 shrink-0 hidden sm:block mb-[30px] md:mb-[38px] xl:mb-[44px]">
+              <VetCareLogo variant="default" size="md" />
             </div>
           </div>
         </div>
 
         {/* View Viewport */}
-        <main className="flex-1 px-4 sm:px-8 pb-8 pt-2">
-          <div className="max-w-[1160px] mx-auto">{children}</div>
+        <main className="flex-1 px-3.5 sm:px-6 lg:px-8 pb-8 pt-2">
+          <div className="max-w-[1380px] 2xl:max-w-[1520px] mx-auto w-full">{children}</div>
         </main>
       </div>
     </div>

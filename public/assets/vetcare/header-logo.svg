@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 145 58" width="1450" height="580" fill="none">
+  <!-- Exact VetCare Dog + Cat + Heart + Medical Cross Icon (trace-matched to header-logo 4..48, 3..52) -->
+  <!-- Dog Outline (#0D4B8E) -->
+  <path d="M5.5 51.0 C5.0 47.0 7.8 45.2 9.5 44.5 C8.8 39.2 7.6 32.0 8.5 26.5 C9.4 21.5 11.4 17.5 11.8 14.5 C10.8 12.0 10.6 8.8 12.6 6.2 C14.6 3.7 18.0 3.2 21.5 4.2 C24.6 5.1 26.2 7.5 28.8 8.3 C30.6 8.9 31.2 10.8 29.8 12.6 C28.5 14.2 26.0 15.6 23.6 15.8 C25.2 18.8 27.6 22.8 28.4 27.2"
+        stroke="#0D4B8E" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Dog Inner Floppy Ear -->
+  <path d="M12.2 15.4 C15.4 16.0 17.0 14.2 16.9 11.6 C16.8 9.2 14.6 7.8 12.4 8.8"
+        stroke="#0D4B8E" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Dog Eye -->
+  <circle cx="22.1" cy="8.5" r="1.15" fill="#0D4B8E"/>
+  <!-- Dog Base + Left Half of Heart -->
+  <path d="M5.5 51.0 H25.6 C21.2 47.5 16.2 42.5 16.2 36.2 C16.2 31.8 19.3 29.3 22.7 29.3 C25.2 29.3 27.1 30.8 28.1 32.8"
+        stroke="#0D4B8E" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Cat Outline (#4E9464) -->
+  <path d="M29.4 27.6 C30.8 23.8 33.4 19.5 34.8 16.8 L36.0 12.3 L38.5 15.6 L40.6 13.0 L41.2 17.4 C42.8 18.8 44.3 21.2 44.6 23.2 C44.9 24.8 43.8 26.0 42.1 26.5 C43.4 30.8 45.2 37.5 45.4 43.5 C45.5 46.8 46.8 48.2 47.0 51.0"
+        stroke="#4E9464" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Cat Eye -->
+  <circle cx="40.3" cy="20.4" r="1.0" fill="#4E9464"/>
+  <!-- Cat Base + Right Half of Heart -->
+  <path d="M47.0 51.0 H29.8 C34.5 47.5 39.2 42.5 39.2 36.2 C39.2 31.8 36.2 29.3 32.8 29.3 C30.4 29.3 28.7 30.8 28.1 32.8"
+        stroke="#4E9464" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Solid Medical Cross inside Transparent Heart -->
+  <path d="M26.8 35.1 H30.4 V38.5 H33.8 V42.1 H30.4 V45.5 H26.8 V42.1 H23.4 V38.5 H26.8 Z"
+        fill="#4E9464"/>
+
+  <!-- VetCare Wordmark -->
+  <text x="55.5" y="37.8" font-family="Noto Sans, Liberation Sans, DejaVu Sans, sans-serif" font-size="21.5" font-weight="700" letter-spacing="-0.6">
+    <tspan fill="#0D4B8E">Vet</tspan><tspan fill="#4E9464">Care</tspan>
+  </text>
+
+  <!-- Subtitle Rules & Label -->
+  <line x1="56" y1="45.6" x2="62.2" y2="45.6" stroke="#6A9C7B" stroke-width="0.65" stroke-linecap="round"/>
+  <text x="96.5" y="47.2" text-anchor="middle" font-family="Noto Sans, Liberation Sans, DejaVu Sans, sans-serif" font-size="4.45" font-weight="600" letter-spacing="1.05" fill="#32383D" >CLÍNICA VETERINÁRIA</text>
+  <line x1="130.8" y1="45.6" x2="137" y2="45.6" stroke="#6A9C7B" stroke-width="0.65" stroke-linecap="round"/>
+</svg>

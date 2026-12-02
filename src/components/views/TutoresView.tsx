@@ -30,9 +30,9 @@ interface TutoresViewProps {
   tutors: Tutor[];
   currentUser: UserAccount;
   firebaseUser?: User | null;
-  onAddTutor: (tutor: Omit<Tutor, 'id'>) => void;
-  onUpdateTutor: (tutor: Tutor) => void;
-  onDeleteTutor: (id: string) => void;
+  onAddTutor: (tutor: Omit<Tutor, 'id'>) => Promise<void> | void;
+  onUpdateTutor: (tutor: Tutor) => Promise<void> | void;
+  onDeleteTutor: (id: string) => Promise<void> | void;
 }
 
 const ITEMS_PER_PAGE = 5;
@@ -62,6 +62,7 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
   const [form, setForm] = useState<Omit<Tutor, 'id'>>(EMPTY_FORM);
   const [formError, setFormError] = useState('');
   const [autofillNotice, setAutofillNotice] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
 
   const [search, setSearch] = useState('');
@@ -157,7 +158,7 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
 
@@ -215,12 +216,19 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
       complemento: normalizeWhitespace(form.complemento),
     };
 
-    if (editingId) {
-      onUpdateTutor({ id: editingId, ...payload });
-    } else {
-      onAddTutor(payload);
+    setIsSaving(true);
+    try {
+      if (editingId) {
+        await onUpdateTutor({ id: editingId, ...payload });
+      } else {
+        await onAddTutor(payload);
+      }
+      setMode('list');
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : 'Não foi possível salvar os dados do tutor.');
+    } finally {
+      setIsSaving(false);
     }
-    setMode('list');
   };
 
   if (mode === 'form') {
@@ -240,10 +248,10 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
           </h1>
         </div>
 
-        <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start" noValidate>
-          {/* Left Photo Box (Image 7) */}
+        <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-8 items-start" noValidate>
+          {/* Left Photo Box */}
           <div className="md:col-span-5">
-            <label className="group block w-full aspect-[4/5] max-h-[380px] rounded-xl border-2 border-dashed border-slate-300 bg-slate-100 hover:bg-slate-200/70 transition-colors cursor-pointer overflow-hidden relative">
+            <label className="group block w-full aspect-[4/5] max-h-[300px] sm:max-h-[380px] rounded-xl border-2 border-dashed border-slate-300 bg-slate-100 hover:bg-slate-200/70 transition-colors cursor-pointer overflow-hidden relative">
               <input
                 type="file"
                 accept="image/*"
@@ -312,7 +320,10 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
                 required
                 maxLength={14}
                 value={form.cpf}
-                onChange={(e) => setForm((p) => ({ ...p, cpf: formatCpfOrDoc(e.target.value) }))}
+                onChange={(e) => {
+                  setForm((p) => ({ ...p, cpf: formatCpfOrDoc(e.target.value) }));
+                  if (formError) setFormError('');
+                }}
                 placeholder="000.000.000-00"
                 className="w-full h-10 px-3.5 rounded-lg border border-[#2E734B]/55 bg-white text-slate-900 text-sm tabular-nums focus:outline-none focus:border-[#2E734B]"
               />
@@ -332,7 +343,10 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
                 required
                 maxLength={15}
                 value={form.telefone}
-                onChange={(e) => setForm((p) => ({ ...p, telefone: formatPhoneBr(e.target.value) }))}
+                onChange={(e) => {
+                  setForm((p) => ({ ...p, telefone: formatPhoneBr(e.target.value) }));
+                  if (formError) setFormError('');
+                }}
                 placeholder="(00) 90000-0000"
                 className="w-full h-10 px-3.5 rounded-lg border border-[#2E734B]/55 bg-white text-slate-900 text-sm tabular-nums focus:outline-none focus:border-[#2E734B]"
               />
@@ -351,7 +365,10 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
                 min="1900-01-01"
                 max={todayIso}
                 value={form.dataNascimento}
-                onChange={(e) => setForm((p) => ({ ...p, dataNascimento: e.target.value }))}
+                onChange={(e) => {
+                  setForm((p) => ({ ...p, dataNascimento: e.target.value }));
+                  if (formError) setFormError('');
+                }}
                 className="w-full h-10 px-3.5 rounded-lg border border-[#2E734B]/55 bg-white text-slate-900 text-sm tabular-nums focus:outline-none focus:border-[#2E734B]"
               />
             </div>
@@ -366,7 +383,10 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
                   type="text"
                   maxLength={160}
                   value={form.endereco}
-                  onChange={(e) => setForm((p) => ({ ...p, endereco: e.target.value }))}
+                  onChange={(e) => {
+                    setForm((p) => ({ ...p, endereco: e.target.value }));
+                    if (formError) setFormError('');
+                  }}
                   placeholder="Rua / Avenida"
                   className="w-full h-10 px-3.5 rounded-lg border border-[#2E734B]/55 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#2E734B]"
                 />
@@ -383,7 +403,10 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
                   type="text"
                   maxLength={100}
                   value={form.bairro}
-                  onChange={(e) => setForm((p) => ({ ...p, bairro: e.target.value }))}
+                  onChange={(e) => {
+                    setForm((p) => ({ ...p, bairro: e.target.value }));
+                    if (formError) setFormError('');
+                  }}
                   placeholder="Bairro"
                   className="w-full h-10 px-3.5 rounded-lg border border-[#2E734B]/55 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#2E734B]"
                 />
@@ -398,7 +421,10 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
                   inputMode="numeric"
                   maxLength={6}
                   value={form.numero}
-                  onChange={(e) => setForm((p) => ({ ...p, numero: formatHouseNumber(e.target.value) }))}
+                  onChange={(e) => {
+                    setForm((p) => ({ ...p, numero: formatHouseNumber(e.target.value) }));
+                    if (formError) setFormError('');
+                  }}
                   placeholder="Nº"
                   className="w-full h-10 px-3 rounded-lg border border-[#2E734B]/55 bg-white text-slate-900 text-sm tabular-nums focus:outline-none focus:border-[#2E734B]"
                 />
@@ -414,7 +440,10 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
                 type="text"
                 maxLength={120}
                 value={form.complemento}
-                onChange={(e) => setForm((p) => ({ ...p, complemento: e.target.value }))}
+                onChange={(e) => {
+                  setForm((p) => ({ ...p, complemento: e.target.value }));
+                  if (formError) setFormError('');
+                }}
                 placeholder="Casa, apartamento, bloco..."
                 className="w-full h-10 px-3.5 rounded-lg border border-[#2E734B]/55 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#2E734B]"
               />
@@ -442,20 +471,20 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
               </p>
             )}
 
-            <div className="pt-3 flex items-center justify-end gap-3">
+            <div className="pt-3 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3">
               <button
                 type="button"
                 onClick={() => setMode('list')}
-                className="px-6 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold transition-colors cursor-pointer"
+                className="w-full sm:w-auto px-6 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold transition-colors cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                disabled={isUploadingPhoto}
-                className="px-7 py-2.5 rounded-lg bg-[#58A477] hover:bg-[#2E734B] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                disabled={isUploadingPhoto || isSaving}
+                className="w-full sm:w-auto px-7 py-2.5 rounded-lg bg-[#58A477] hover:bg-[#2E734B] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
               >
-                {isUploadingPhoto ? 'Enviando foto...' : 'Salvar'}
+                {isUploadingPhoto ? 'Enviando foto...' : isSaving ? 'Salvando...' : 'Salvar'}
               </button>
             </div>
           </div>
@@ -466,20 +495,20 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header Row (Image 6) */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* Header Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">Tutores</h1>
         <button
           type="button"
           onClick={openCreateForm}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#58A477] hover:bg-[#2E734B] text-white font-display text-sm font-semibold uppercase tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-5 py-2.5 rounded-lg bg-[#58A477] hover:bg-[#2E734B] text-white font-display text-sm font-semibold uppercase tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Cadastrar Tutor
         </button>
       </div>
 
-      {/* Search Bar (Image 6) */}
+      {/* Search Bar */}
       <div className="flex justify-end">
         <div className="relative w-full sm:w-80">
           <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -497,8 +526,52 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
         </div>
       </div>
 
-      {/* Table (Image 6) */}
-      <div className="overflow-x-auto">
+      {/* Mobile Cards (< md) */}
+      <div className="md:hidden rounded-2xl border-2 border-slate-400/70 bg-slate-100/80 divide-y divide-slate-200 overflow-hidden">
+        {paginated.length === 0 ? (
+          <div className="py-10 px-4 text-center space-y-3">
+            <p className="text-sm text-slate-600">Nenhum tutor encontrado para esta busca.</p>
+            <button
+              type="button"
+              onClick={openCreateForm}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#2E734B] text-white text-sm font-semibold cursor-pointer"
+            >
+              Cadastrar Primeiro Tutor
+            </button>
+          </div>
+        ) : (
+          paginated.map((tutor) => (
+            <div key={tutor.id} className="p-4 flex items-start justify-between gap-3 bg-white/50">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="font-semibold text-slate-900 text-sm truncate">{tutor.nome}</div>
+                <div className="font-mono text-xs text-slate-700 tabular-nums">{tutor.cpf}</div>
+                <div className="font-mono text-xs text-slate-500 tabular-nums">{tutor.telefone}</div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => openEditForm(tutor)}
+                  aria-label={`Editar ${tutor.nome}`}
+                  className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-700 hover:text-[#2E734B] hover:bg-white transition-colors cursor-pointer"
+                >
+                  <Pencil className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(tutor)}
+                  aria-label={`Excluir ${tutor.nome}`}
+                  className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-700 hover:text-red-600 hover:bg-white transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Table (>= md) */}
+      <div className="hidden md:block overflow-x-auto">
         <div className="min-w-[600px]">
           <div className="grid grid-cols-12 px-5 py-2.5 text-sm font-bold text-slate-900">
             <div className="col-span-4">Nome</div>
@@ -557,8 +630,8 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
         </div>
       </div>
 
-      {/* Pagination (Image 6) */}
-      <div className="flex items-center justify-center gap-2 pt-2">
+      {/* Pagination */}
+      <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 pt-2">
         <button
           type="button"
           onClick={() => setPage((p) => Math.max(1, p - 1))}
@@ -601,7 +674,7 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
           aria-labelledby="delete-tutor-title"
           className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full p-6 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4">
             <h2 id="delete-tutor-title" className="font-display text-lg font-bold text-slate-900">
               Excluir tutor?
             </h2>
@@ -609,11 +682,11 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
               Tem certeza que deseja remover <strong>{deleteTarget.nome}</strong> da lista de
               tutores?
             </p>
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -623,7 +696,7 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
                   onDeleteTutor(deleteTarget.id);
                   setDeleteTarget(null);
                 }}
-                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer"
               >
                 Excluir
               </button>

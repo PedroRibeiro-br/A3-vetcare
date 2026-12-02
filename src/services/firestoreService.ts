@@ -117,28 +117,43 @@ async function commitDeletesInChunks(refs: DocumentReference[]): Promise<void> {
 /*                                USER PROFILE                                */
 /* -------------------------------------------------------------------------- */
 
-export async function getUserProfile(uid: string): Promise<UserAccount | null> {
+export interface UserProfileWithMeta {
+  profile: UserAccount;
+  createdAtIso?: string;
+  updatedAtIso?: string;
+}
+
+export async function getUserProfileWithMeta(uid: string): Promise<UserProfileWithMeta | null> {
   const path = `users/${uid}`;
   try {
     const snap = await getDoc(doc(db, 'users', uid));
     if (!snap.exists()) return null;
     const d = snap.data();
     return {
-      id: uid,
-      login: String(d.email ?? ''),
-      nome: String(d.nome ?? ''),
-      cpf: String(d.cpf ?? ''),
-      telefone: String(d.telefone ?? ''),
-      dataNascimento: String(d.dataNascimento ?? ''),
-      endereco: String(d.endereco ?? ''),
-      bairro: String(d.bairro ?? ''),
-      complemento: String(d.complemento ?? ''),
-      numero: String(d.numero ?? ''),
-      cargo: String(d.cargo ?? 'Membro da Equipe VetCare'),
+      profile: {
+        id: uid,
+        login: String(d.email ?? ''),
+        nome: String(d.nome ?? ''),
+        cpf: String(d.cpf ?? ''),
+        telefone: String(d.telefone ?? ''),
+        dataNascimento: String(d.dataNascimento ?? ''),
+        endereco: String(d.endereco ?? ''),
+        bairro: String(d.bairro ?? ''),
+        complemento: String(d.complemento ?? ''),
+        numero: String(d.numero ?? ''),
+        cargo: String(d.cargo ?? 'Membro da Equipe VetCare'),
+      },
+      createdAtIso: timestampToIso(d.createdAt),
+      updatedAtIso: timestampToIso(d.updatedAt),
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
+}
+
+export async function getUserProfile(uid: string): Promise<UserAccount | null> {
+  const res = await getUserProfileWithMeta(uid);
+  return res?.profile ?? null;
 }
 
 export async function ensureUserProfile(
@@ -651,7 +666,21 @@ export async function updateTutorRecord(uid: string, tutor: Tutor): Promise<void
 export async function deleteTutorRecord(uid: string, id: string): Promise<void> {
   const path = `users/${uid}/tutors/${id}`;
   try {
-    await deleteDoc(doc(db, 'users', uid, 'tutors', id));
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', uid, 'tutors', id));
+    const animalsSnap = await getDocs(
+      query(collection(db, 'users', uid, 'animals'), where('ownerId', '==', uid))
+    );
+    animalsSnap.docs.forEach((aniDoc) => {
+      if (aniDoc.data().tutorId === id) {
+        batch.update(aniDoc.ref, {
+          tutorId: '',
+          tutorNome: 'Sem tutor vinculado',
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -982,7 +1011,33 @@ async function writeDefaultDatasetBatch(uid: string): Promise<void> {
   await batch.commit();
 }
 
+const SEEDED_KEY_PREFIX = 'vetcare_seeded_';
+
+function isWorkspaceMarkedSeeded(uid: string): boolean {
+  try {
+    return localStorage.getItem(`${SEEDED_KEY_PREFIX}${uid}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markWorkspaceSeeded(uid: string, seeded: boolean): void {
+  try {
+    if (seeded) {
+      localStorage.setItem(`${SEEDED_KEY_PREFIX}${uid}`, '1');
+    } else {
+      localStorage.removeItem(`${SEEDED_KEY_PREFIX}${uid}`);
+    }
+  } catch {
+    // Ignore storage failures
+  }
+}
+
 export async function seedInitialWorkspaceIfEmpty(uid: string): Promise<void> {
+  if (isWorkspaceMarkedSeeded(uid)) {
+    return;
+  }
+
   const existingLock = workspaceLocks.get(uid);
   if (existingLock) {
     return existingLock;
@@ -991,23 +1046,27 @@ export async function seedInitialWorkspaceIfEmpty(uid: string): Promise<void> {
   const task = (async () => {
     const checkPath = `users/${uid}/animals`;
     try {
-      const [animalsSnap, tutorsSnap, stockSnap, apptsSnap] = await Promise.all([
+      const [animalsSnap, tutorsSnap, stockSnap, apptsSnap, notifSnap] = await Promise.all([
         getDocs(query(collection(db, 'users', uid, 'animals'), where('ownerId', '==', uid))),
         getDocs(query(collection(db, 'users', uid, 'tutors'), where('ownerId', '==', uid))),
         getDocs(query(collection(db, 'users', uid, 'stock'), where('ownerId', '==', uid))),
         getDocs(query(collection(db, 'users', uid, 'appointments'), where('ownerId', '==', uid))),
+        getDocs(query(collection(db, 'users', uid, 'notifications'), where('ownerId', '==', uid))),
       ]);
 
       if (
         !animalsSnap.empty ||
         !tutorsSnap.empty ||
         !stockSnap.empty ||
-        !apptsSnap.empty
+        !apptsSnap.empty ||
+        !notifSnap.empty
       ) {
+        markWorkspaceSeeded(uid, true);
         return;
       }
 
       await writeDefaultDatasetBatch(uid);
+      markWorkspaceSeeded(uid, true);
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, checkPath);
     } finally {
@@ -1033,6 +1092,7 @@ export async function resetUserWorkspaceToDefaults(uid: string): Promise<void> {
       await commitDeletesInChunks(refsToDelete);
     }
     await writeDefaultDatasetBatch(uid);
+    markWorkspaceSeeded(uid, true);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, checkPath);
   }
@@ -1058,6 +1118,7 @@ export async function deleteOwnFirestoreWorkspace(uid: string): Promise<void> {
       await commitDeletesInChunks(refsToDelete);
     }
     await deleteDoc(doc(db, 'users', uid));
+    markWorkspaceSeeded(uid, false);
   } catch {
     // Best-effort cleanup of own workspace if user doc does not exist or session is stale
   }

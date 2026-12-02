@@ -50,6 +50,7 @@ import { GoogleSignInButton } from '../GoogleSignInButton';
 
 interface DriveViewProps {
   firebaseUser: User | null;
+  isSuperAdmin?: boolean;
   cloudFiles: UserFileRecord[];
   animals: Animal[];
   tutors: Tutor[];
@@ -130,6 +131,7 @@ function FileIcon({ mime }: { mime: string }) {
 
 export const DriveView: React.FC<DriveViewProps> = ({
   firebaseUser,
+  isSuperAdmin = false,
   cloudFiles,
   animals,
   tutors,
@@ -384,7 +386,11 @@ export const DriveView: React.FC<DriveViewProps> = ({
         ...stock.map((s) => ['Estoque', s.produto, `${s.quantidade} ${s.unidade}`, s.categoria]),
         ...appointments.map((c) => ['Consulta', c.animalNome, `${c.data} ${c.horario}`, c.tipo]),
       ];
-      const csv = rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n');
+      const csv =
+        '\uFEFF' +
+        rows
+          .map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(','))
+          .join('\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const dateStamp = new Date().toISOString().slice(0, 10);
       const uploaded = await uploadFileToDrive(
@@ -499,11 +505,11 @@ export const DriveView: React.FC<DriveViewProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl self-start">
+        <div className="flex flex-wrap sm:inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl self-stretch sm:self-start w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setProviderTab('cloud')}
-            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               providerTab === 'cloud'
                 ? 'bg-white text-[#347B55] shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -515,7 +521,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
           <button
             type="button"
             onClick={() => setProviderTab('drive')}
-            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               providerTab === 'drive'
                 ? 'bg-white text-[#347B55] shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -546,17 +552,27 @@ export const DriveView: React.FC<DriveViewProps> = ({
                   e os metadados (nome, categoria e data de carregamento) são guardados no Firestore
                   apenas para o seu utilizador autenticado.
                 </p>
+                {isSuperAdmin && (
+                  <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2.5">
+                    Você está conectado como administrador local (<strong>admin</strong>). A aba
+                    &ldquo;Meus Arquivos&rdquo; do Firebase Storage pertence a usuários individuais
+                    autenticados no Firebase; utilize a aba <strong>Google Drive</strong> ao lado para
+                    enviar backups e documentos desta clínica.
+                  </p>
+                )}
               </div>
               {cloudError && (
                 <p role="alert" className="text-sm font-medium text-red-600">
                   {cloudError}
                 </p>
               )}
-              <GoogleSignInButton
-                onClick={handleCloudSignIn}
-                disabled={isCloudAuthLoading}
-                label={isCloudAuthLoading ? 'Autenticando...' : 'Sign in with Google'}
-              />
+              {!isSuperAdmin && (
+                <GoogleSignInButton
+                  onClick={handleCloudSignIn}
+                  disabled={isCloudAuthLoading}
+                  label={isCloudAuthLoading ? 'Autenticando...' : 'Sign in with Google'}
+                />
+              )}
             </div>
           ) : (
             <div className="space-y-5">
@@ -632,7 +648,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
 
               {/* Filters & Search */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
+                <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start max-w-full">
                   {(['Todos', ...FILE_CATEGORIES] as const).map((cat) => (
                     <button
                       key={cat}
@@ -662,8 +678,86 @@ export const DriveView: React.FC<DriveViewProps> = ({
                 </div>
               </div>
 
-              {/* Files Table */}
-              <div className="overflow-x-auto">
+              {/* Mobile Cloud Files Cards (< md) */}
+              <div className="md:hidden rounded-2xl border-2 border-slate-400/70 bg-slate-100/80 divide-y divide-slate-200 overflow-hidden">
+                {filteredCloudFiles.length === 0 ? (
+                  <div className="py-10 px-4 text-center space-y-2">
+                    <p className="text-sm font-medium text-slate-700">
+                      Nenhum ficheiro carregado ainda nesta categoria.
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Selecione uma categoria acima e clique em &ldquo;Carregar Ficheiro&rdquo; para
+                      guardar documentos privados na sua conta.
+                    </p>
+                  </div>
+                ) : (
+                  filteredCloudFiles.map((file) => (
+                    <div key={file.id} className="p-4 space-y-2.5 bg-white/50">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                          <FileIcon mime={file.mimeType} />
+                          <div className="min-w-0 flex-1">
+                            <div className="font-medium text-slate-900 text-sm truncate">
+                              {file.name}
+                            </div>
+                            {file.petName && (
+                              <div className="text-xs text-slate-500 truncate">
+                                Paciente: {file.petName}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <span className="inline-flex px-2 py-0.5 rounded-md bg-[#EBF5EF] text-[#286142] text-xs font-semibold shrink-0">
+                          {file.category}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <div className="font-mono text-xs text-slate-500 tabular-nums">
+                          {formatDateTime(file.uploadedAtIso)} · {formatBytes(file.sizeBytes)}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {file.downloadUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewTarget(file)}
+                              aria-label={`Visualizar ${file.name}`}
+                              className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-700 hover:text-[#11559E] hover:bg-white transition-colors cursor-pointer"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setModalError('');
+                              setEditCloudTarget(file);
+                              setEditCloudName(file.name);
+                              setEditCloudCategory(file.category);
+                              setEditCloudPet(file.petName ?? '');
+                            }}
+                            aria-label={`Editar ${file.name}`}
+                            className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-700 hover:text-[#347B55] hover:bg-white transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteCloudTarget(file)}
+                            aria-label={`Eliminar ${file.name}`}
+                            className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-700 hover:text-red-600 hover:bg-white transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Desktop Files Table (>= md) */}
+              <div className="hidden md:block overflow-x-auto">
                 <div className="min-w-[680px]">
                   <div className="grid grid-cols-12 px-5 py-2.5 text-sm font-bold text-slate-900">
                     <div className="col-span-4">Ficheiro</div>
@@ -865,7 +959,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
               )}
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
+                <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start max-w-full">
                   {(['Todos', 'Pastas', 'Documentos', 'Imagens'] as const).map((cat) => (
                     <button
                       key={cat}
@@ -905,7 +999,89 @@ export const DriveView: React.FC<DriveViewProps> = ({
                 </form>
               </div>
 
-              <div className="overflow-x-auto">
+              {/* Mobile Drive Cards (< md) */}
+              <div className="md:hidden rounded-2xl border-2 border-slate-400/70 bg-slate-100/80 divide-y divide-slate-200 overflow-hidden">
+                {isLoadingDrive ? (
+                  <div className="p-4 space-y-3">
+                    {[1, 2, 3].map((row) => (
+                      <div key={row} className="h-16 rounded-lg bg-slate-200/70 animate-pulse" />
+                    ))}
+                  </div>
+                ) : filteredDriveFiles.length === 0 ? (
+                  <div className="py-10 px-4 text-center space-y-3">
+                    <p className="text-sm text-slate-600">
+                      Nenhum arquivo encontrado no Google Drive para este filtro.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleBackupClinicCsv}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#347B55] text-white text-sm font-semibold cursor-pointer"
+                    >
+                      Enviar Primeiro Backup da Clínica
+                    </button>
+                  </div>
+                ) : (
+                  filteredDriveFiles.map((file) => (
+                    <div key={file.id} className="p-4 space-y-2.5 bg-white/50">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                          <FileIcon mime={file.mimeType} />
+                          <div className="min-w-0 flex-1">
+                            <div className="font-medium text-slate-900 text-sm truncate">
+                              {file.name}
+                            </div>
+                            <div className="text-xs text-slate-500 mt-0.5">
+                              {getFileTypeLabel(file.mimeType)}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <div className="font-mono text-xs text-slate-500 tabular-nums">
+                          {formatDate(file.modifiedTime)} · {formatBytes(file.size)}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {file.webViewLink && (
+                            <a
+                              href={file.webViewLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`Abrir ${file.name} no Google Drive`}
+                              className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-700 hover:text-[#11559E] hover:bg-white transition-colors"
+                            >
+                              <ExternalLink className="w-4 h-4" />
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setModalError('');
+                              setRenameTarget(file);
+                              setRenameValue(file.name);
+                            }}
+                            aria-label={`Renomear ${file.name}`}
+                            className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-700 hover:text-[#347B55] hover:bg-white transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteDriveTarget(file)}
+                            aria-label={`Excluir ${file.name}`}
+                            className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-700 hover:text-red-600 hover:bg-white transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Desktop Drive Table (>= md) */}
+              <div className="hidden md:block overflow-x-auto">
                 <div className="min-w-[640px]">
                   <div className="grid grid-cols-12 px-5 py-2.5 text-sm font-bold text-slate-900">
                     <div className="col-span-5">Arquivo</div>
@@ -1008,10 +1184,10 @@ export const DriveView: React.FC<DriveViewProps> = ({
           aria-labelledby="preview-cloud-title"
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-3xl w-full overflow-hidden shadow-xl">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-4 shrink-0">
               <div className="min-w-0">
-                <h2 id="preview-cloud-title" className="font-display text-lg font-bold text-slate-900 truncate">
+                <h2 id="preview-cloud-title" className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
                   {previewTarget.name}
                 </h2>
                 <p className="text-xs text-slate-500">
@@ -1023,13 +1199,13 @@ export const DriveView: React.FC<DriveViewProps> = ({
                 type="button"
                 onClick={() => setPreviewTarget(null)}
                 aria-label="Fechar visualização"
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-6 bg-slate-50 max-h-[65vh] overflow-auto flex items-center justify-center">
+            <div className="p-4 sm:p-6 bg-slate-50 flex-1 min-h-0 overflow-auto flex items-center justify-center">
               {previewTarget.downloadUrl && previewTarget.mimeType.startsWith('image/') ? (
                 <img
                   src={previewTarget.downloadUrl}
@@ -1052,11 +1228,11 @@ export const DriveView: React.FC<DriveViewProps> = ({
               )}
             </div>
 
-            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3">
+            <div className="px-4 sm:px-6 py-4 border-t border-slate-100 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 sm:gap-3 shrink-0">
               <button
                 type="button"
                 onClick={() => setPreviewTarget(null)}
-                className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Fechar
               </button>
@@ -1065,7 +1241,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
                   href={previewTarget.downloadUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#347B55] hover:bg-[#286142] text-white text-sm font-semibold"
+                  className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-4 py-2 rounded-lg bg-[#347B55] hover:bg-[#286142] text-white text-sm font-semibold"
                 >
                   <Download className="w-4 h-4" />
                   Abrir / Baixar Ficheiro
@@ -1086,7 +1262,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
           <form
             onSubmit={handleConfirmCloudEdit}
             noValidate
-            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4"
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4"
           >
             <h2 id="edit-cloud-title" className="font-display text-lg font-bold text-slate-900">
               Editar metadados do ficheiro
@@ -1144,21 +1320,21 @@ export const DriveView: React.FC<DriveViewProps> = ({
                 {modalError}
               </p>
             )}
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => {
                   setModalError('');
                   setEditCloudTarget(null);
                 }}
-                className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={isCloudMutating}
-                className="px-4 py-2 rounded-lg bg-[#347B55] hover:bg-[#286142] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-[#347B55] hover:bg-[#286142] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
               >
                 {isCloudMutating ? 'Salvando...' : 'Salvar'}
               </button>
@@ -1174,7 +1350,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
           aria-labelledby="delete-cloud-title"
           className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4">
             <h2 id="delete-cloud-title" className="font-display text-lg font-bold text-slate-900">
               Eliminar ficheiro da nuvem?
             </h2>
@@ -1182,11 +1358,11 @@ export const DriveView: React.FC<DriveViewProps> = ({
               Tem certeza que deseja eliminar permanentemente <strong>{deleteCloudTarget.name}</strong>{' '}
               do armazenamento e do Firestore? Esta ação não pode ser desfeita.
             </p>
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setDeleteCloudTarget(null)}
-                className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -1194,7 +1370,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
                 type="button"
                 onClick={handleConfirmCloudDelete}
                 disabled={isCloudMutating}
-                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
               >
                 {isCloudMutating ? 'Eliminando...' : 'Eliminar'}
               </button>
@@ -1216,7 +1392,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
           <form
             onSubmit={handleConfirmCreateFolder}
             noValidate
-            className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full p-6 space-y-4"
+            className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4"
           >
             <h2 id="create-folder-title" className="font-display text-lg font-bold text-slate-900">
               Criar pasta no Google Drive
@@ -1243,21 +1419,21 @@ export const DriveView: React.FC<DriveViewProps> = ({
                 {modalError}
               </p>
             )}
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => {
                   setModalError('');
                   setCreateFolderModalOpen(false);
                 }}
-                className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={isMutatingDrive}
-                className="px-4 py-2 rounded-lg bg-[#347B55] hover:bg-[#286142] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-[#347B55] hover:bg-[#286142] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
               >
                 {isMutatingDrive ? 'Criando...' : 'Criar Pasta'}
               </button>
@@ -1276,7 +1452,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
           <form
             onSubmit={handleConfirmDriveRename}
             noValidate
-            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4"
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4"
           >
             <h2 id="rename-drive-title" className="font-display text-lg font-bold text-slate-900">
               Confirmar alteração no Google Drive
@@ -1307,21 +1483,21 @@ export const DriveView: React.FC<DriveViewProps> = ({
                 {modalError}
               </p>
             )}
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => {
                   setModalError('');
                   setRenameTarget(null);
                 }}
-                className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={isMutatingDrive}
-                className="px-4 py-2 rounded-lg bg-[#347B55] hover:bg-[#286142] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-[#347B55] hover:bg-[#286142] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
               >
                 {isMutatingDrive ? 'Salvando...' : 'Confirmar Alteração'}
               </button>
@@ -1337,7 +1513,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
           aria-labelledby="delete-drive-title"
           className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4">
             <h2 id="delete-drive-title" className="font-display text-lg font-bold text-slate-900">
               Excluir arquivo do Google Drive?
             </h2>
@@ -1345,11 +1521,11 @@ export const DriveView: React.FC<DriveViewProps> = ({
               Tem certeza que deseja excluir permanentemente <strong>{deleteDriveTarget.name}</strong>{' '}
               do seu Google Drive? Esta ação não pode ser desfeita.
             </p>
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setDeleteDriveTarget(null)}
-                className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -1357,7 +1533,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
                 type="button"
                 onClick={handleConfirmDriveDelete}
                 disabled={isMutatingDrive}
-                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
               >
                 {isMutatingDrive ? 'Excluindo...' : 'Excluir do Drive'}
               </button>

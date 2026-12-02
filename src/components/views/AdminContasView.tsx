@@ -172,12 +172,12 @@ export const AdminContasView: React.FC<AdminContasViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 shrink-0 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => void loadAccounts()}
             disabled={loading}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             Atualizar
@@ -186,7 +186,7 @@ export const AdminContasView: React.FC<AdminContasViewProps> = ({
             type="button"
             onClick={() => setConfirmResetModal(true)}
             disabled={isResettingAll}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
           >
             <RotateCcw className="w-4 h-4" />
             Zerar Usuários Cadastrados
@@ -274,7 +274,7 @@ export const AdminContasView: React.FC<AdminContasViewProps> = ({
 
       {/* Filters & Search */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start max-w-full">
           {(
             [
               { id: 'all', label: `Todos (${accounts.length})` },
@@ -310,8 +310,98 @@ export const AdminContasView: React.FC<AdminContasViewProps> = ({
         </div>
       </div>
 
-      {/* Users Table */}
-      <div className="overflow-x-auto">
+      {/* Mobile Cards (< md) */}
+      <div className="md:hidden rounded-2xl border-2 border-slate-400/70 bg-slate-100/80 divide-y divide-slate-200 overflow-hidden">
+        {loading ? (
+          <div className="p-4 space-y-3">
+            {[1, 2, 3].map((row) => (
+              <div key={row} className="h-20 rounded-lg bg-slate-200/70 animate-pulse" />
+            ))}
+          </div>
+        ) : filteredAccounts.length === 0 ? (
+          <div className="py-10 px-4 text-center space-y-2">
+            <Users className="w-9 h-9 text-slate-400 mx-auto" />
+            <p className="text-sm font-semibold text-slate-800">
+              {accounts.length === 0
+                ? 'Nenhum usuário comum cadastrado no momento.'
+                : 'Nenhuma conta encontrada para este filtro.'}
+            </p>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              {accounts.length === 0
+                ? 'Apenas a conta administrativa "admin" está ativa. Novos usuários criados pela tela de Cadastro aparecerão automaticamente aqui, sem privilégios de administrador.'
+                : 'Ajuste os termos da busca ou o filtro de status acima.'}
+            </p>
+          </div>
+        ) : (
+          filteredAccounts.map((acc) => {
+            const isMutating = mutatingUid === acc.uid;
+            return (
+              <div key={acc.uid} className="p-4 space-y-3 bg-white/50">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-slate-900 text-sm truncate">{acc.nome}</div>
+                    <div className="text-xs text-slate-600 truncate">{acc.email}</div>
+                    <div className="text-[11px] text-slate-400 truncate">{acc.cargo}</div>
+                  </div>
+                  {acc.status === 'active' ? (
+                    <span className="inline-flex px-2.5 py-0.5 rounded-md bg-[#EBF5EF] text-[#286142] text-xs font-semibold shrink-0">
+                      Ativo
+                    </span>
+                  ) : (
+                    <span className="inline-flex px-2.5 py-0.5 rounded-md bg-red-50 text-red-700 text-xs font-semibold shrink-0">
+                      Bloqueado
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-1.5 font-mono text-xs text-slate-600 tabular-nums">
+                  <div>CPF: {acc.cpf}</div>
+                  <div>Tel: {acc.telefone}</div>
+                  <div>Cadastro: {formatDateTimePt(acc.createdAt)}</div>
+                  <div>Último: {formatDateTimePt(acc.lastLoginAt)}</div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-200/70">
+                  <button
+                    type="button"
+                    disabled={isMutating}
+                    onClick={() => void handleToggleStatus(acc)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
+                      acc.status === 'active'
+                        ? 'border-amber-200 bg-white text-amber-800 hover:bg-amber-50'
+                        : 'border-[#58A477] bg-white text-[#286142] hover:bg-[#EBF5EF]'
+                    }`}
+                  >
+                    {acc.status === 'active' ? (
+                      <>
+                        <Ban className="w-3.5 h-3.5" />
+                        Bloquear
+                      </>
+                    ) : (
+                      <>
+                        <UserCheck className="w-3.5 h-3.5" />
+                        Reativar
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isMutating}
+                    onClick={() => setDeleteTarget(acc)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-red-200 bg-white text-red-700 hover:bg-red-50 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Excluir
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Desktop Users Table (>= md) */}
+      <div className="hidden md:block overflow-x-auto">
         <div className="min-w-[740px]">
           <div className="grid grid-cols-12 px-5 py-2.5 text-sm font-bold text-slate-900">
             <div className="col-span-4">Usuário / E-mail</div>
@@ -433,7 +523,7 @@ export const AdminContasView: React.FC<AdminContasViewProps> = ({
           aria-labelledby="delete-account-title"
           className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full p-6 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4">
             <h2 id="delete-account-title" className="font-display text-lg font-bold text-slate-900">
               Excluir conta de usuário?
             </h2>
@@ -441,12 +531,12 @@ export const AdminContasView: React.FC<AdminContasViewProps> = ({
               Tem certeza que deseja remover <strong>{deleteTarget.nome}</strong> (
               {deleteTarget.email})? O acesso ao painel será revogado imediatamente.
             </p>
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 disabled={mutatingUid !== null}
                 onClick={() => setDeleteTarget(null)}
-                className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -454,7 +544,7 @@ export const AdminContasView: React.FC<AdminContasViewProps> = ({
                 type="button"
                 disabled={mutatingUid !== null}
                 onClick={() => void handleConfirmDelete()}
-                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
               >
                 {mutatingUid ? 'Removendo...' : 'Excluir'}
               </button>
@@ -471,7 +561,7 @@ export const AdminContasView: React.FC<AdminContasViewProps> = ({
           aria-labelledby="reset-all-users-title"
           className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4">
             <h2 id="reset-all-users-title" className="font-display text-lg font-bold text-slate-900">
               Zerar todos os usuários cadastrados?
             </h2>
@@ -480,12 +570,12 @@ export const AdminContasView: React.FC<AdminContasViewProps> = ({
               cadastrados e mantém apenas a conta de administrador (<strong>admin</strong>). Todos
               os demais usuários precisarão se cadastrar novamente para entrar no sistema.
             </p>
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 disabled={isResettingAll}
                 onClick={() => setConfirmResetModal(false)}
-                className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -493,7 +583,7 @@ export const AdminContasView: React.FC<AdminContasViewProps> = ({
                 type="button"
                 disabled={isResettingAll}
                 onClick={() => void handleConfirmResetAll()}
-                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
               >
                 {isResettingAll ? 'Zerando...' : 'Confirmar e Zerar'}
               </button>

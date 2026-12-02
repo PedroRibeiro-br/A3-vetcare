@@ -24,9 +24,9 @@ interface AnimaisViewProps {
   animals: Animal[];
   tutors: Tutor[];
   firebaseUser?: User | null;
-  onAddAnimal: (animal: Omit<Animal, 'id'>) => void;
-  onUpdateAnimal: (animal: Animal) => void;
-  onDeleteAnimal: (id: string) => void;
+  onAddAnimal: (animal: Omit<Animal, 'id'>) => Promise<void> | void;
+  onUpdateAnimal: (animal: Animal) => Promise<void> | void;
+  onDeleteAnimal: (id: string) => Promise<void> | void;
 }
 
 const ITEMS_PER_PAGE = 5;
@@ -55,6 +55,7 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<Omit<Animal, 'id'>>(EMPTY_FORM);
   const [formError, setFormError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
 
   const [search, setSearch] = useState('');
@@ -92,12 +93,13 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
 
   const openEditForm = (animal: Animal) => {
     setEditingId(animal.id);
+    const matchingTutor = tutors.find((t) => t.id === animal.tutorId);
     setForm({
       nome: animal.nome,
       especie: animal.especie,
       raca: animal.raca,
-      tutorId: animal.tutorId,
-      tutorNome: animal.tutorNome,
+      tutorId: matchingTutor?.id ?? '',
+      tutorNome: matchingTutor?.nome ?? (animal.tutorNome || 'Sem tutor vinculado'),
       dataNascimento: animal.dataNascimento,
       pesoKg: animal.pesoKg,
       porte: animal.porte,
@@ -139,7 +141,7 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
 
   const todayIso = new Date().toISOString().slice(0, 10);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
 
@@ -183,17 +185,24 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
       nome: nomeRes.formatted,
       raca: racaRes.formatted || 'SRD',
       tutorId: selectedTutor?.id ?? '',
-      tutorNome: selectedTutor?.nome || form.tutorNome || 'Sem tutor vinculado',
+      tutorNome: selectedTutor?.nome || 'Sem tutor vinculado',
       dataNascimento: birthRes.formatted,
       pesoKg: weightRes.formatted,
     };
 
-    if (editingId) {
-      onUpdateAnimal({ id: editingId, ...payload });
-    } else {
-      onAddAnimal(payload);
+    setIsSaving(true);
+    try {
+      if (editingId) {
+        await onUpdateAnimal({ id: editingId, ...payload });
+      } else {
+        await onAddAnimal(payload);
+      }
+      setMode('list');
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : 'Não foi possível salvar os dados do animal.');
+    } finally {
+      setIsSaving(false);
     }
-    setMode('list');
   };
 
   if (mode === 'form') {
@@ -213,10 +222,10 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
           </h1>
         </div>
 
-        <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start" noValidate>
-          {/* Left Photo Box (Image 5) */}
+        <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-8 items-start" noValidate>
+          {/* Left Photo Box */}
           <div className="md:col-span-5">
-            <label className="group block w-full aspect-[4/5] max-h-[380px] rounded-xl border-2 border-dashed border-slate-300 bg-slate-100 hover:bg-slate-200/70 transition-colors cursor-pointer overflow-hidden relative">
+            <label className="group block w-full aspect-[4/5] max-h-[300px] sm:max-h-[380px] rounded-xl border-2 border-dashed border-slate-300 bg-slate-100 hover:bg-slate-200/70 transition-colors cursor-pointer overflow-hidden relative">
               <input
                 type="file"
                 accept="image/*"
@@ -408,20 +417,20 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
               </p>
             )}
 
-            <div className="pt-4 flex items-center justify-end gap-3">
+            <div className="pt-4 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3">
               <button
                 type="button"
                 onClick={() => setMode('list')}
-                className="px-6 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold transition-colors cursor-pointer"
+                className="w-full sm:w-auto px-6 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold transition-colors cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                disabled={isUploadingPhoto}
-                className="px-7 py-2.5 rounded-lg bg-[#58A477] hover:bg-[#2E734B] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                disabled={isUploadingPhoto || isSaving}
+                className="w-full sm:w-auto px-7 py-2.5 rounded-lg bg-[#58A477] hover:bg-[#2E734B] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
               >
-                {isUploadingPhoto ? 'Enviando foto...' : 'Salvar'}
+                {isUploadingPhoto ? 'Enviando foto...' : isSaving ? 'Salvando...' : 'Salvar'}
               </button>
             </div>
           </div>
@@ -432,22 +441,22 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header Row (Image 4) */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* Header Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">Animais</h1>
         <button
           type="button"
           onClick={openCreateForm}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#58A477] hover:bg-[#2E734B] text-white font-display text-sm font-semibold uppercase tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-5 py-2.5 rounded-lg bg-[#58A477] hover:bg-[#2E734B] text-white font-display text-sm font-semibold uppercase tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Cadastrar Animal
         </button>
       </div>
 
-      {/* Filter & Search Bar (Image 4) */}
+      {/* Filter & Search Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start max-w-full">
           {(['Todos', 'Cachorro', 'Gato'] as const).map((sp) => (
             <button
               key={sp}
@@ -483,8 +492,72 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
         </div>
       </div>
 
-      {/* Table (Image 4) */}
-      <div className="overflow-x-auto">
+      {/* Mobile Cards (< md) */}
+      <div className="md:hidden rounded-2xl border-2 border-slate-400/70 bg-slate-100/80 divide-y divide-slate-200 overflow-hidden">
+        {paginated.length === 0 ? (
+          <div className="py-10 px-4 text-center space-y-3">
+            <p className="text-sm text-slate-600">
+              Nenhum animal encontrado para os filtros atuais.
+            </p>
+            <button
+              type="button"
+              onClick={openCreateForm}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#2E734B] text-white text-sm font-semibold cursor-pointer"
+            >
+              Cadastrar Primeiro Animal
+            </button>
+          </div>
+        ) : (
+          paginated.map((animal) => (
+            <div key={animal.id} className="p-4 flex items-start justify-between gap-3 bg-white/50">
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                {animal.fotoUrl ? (
+                  <img
+                    src={animal.fotoUrl}
+                    alt={animal.nome}
+                    className="w-10 h-10 rounded-full object-cover border border-slate-300 shrink-0"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-full border border-slate-800 flex items-center justify-center shrink-0 bg-white">
+                    <PawPrint className="w-4 h-4 text-slate-900" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold text-slate-900 text-sm truncate">{animal.nome}</div>
+                  <div className="text-xs text-slate-600 mt-0.5">
+                    {animal.especie} · {animal.raca}
+                  </div>
+                  <div className="text-xs text-slate-500 mt-1 truncate">
+                    Tutor: {animal.tutorNome}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => openEditForm(animal)}
+                  aria-label={`Editar ${animal.nome}`}
+                  className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-700 hover:text-[#2E734B] hover:bg-white transition-colors cursor-pointer"
+                >
+                  <Pencil className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(animal)}
+                  aria-label={`Excluir ${animal.nome}`}
+                  className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-700 hover:text-red-600 hover:bg-white transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Table (>= md) */}
+      <div className="hidden md:block overflow-x-auto">
         <div className="min-w-[640px]">
           <div className="grid grid-cols-12 px-5 py-2.5 text-sm font-bold text-slate-900">
             <div className="col-span-3">Nome</div>
@@ -556,8 +629,8 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
         </div>
       </div>
 
-      {/* Pagination (Image 4) */}
-      <div className="flex items-center justify-center gap-2 pt-2">
+      {/* Pagination */}
+      <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 pt-2">
         <button
           type="button"
           onClick={() => setPage((p) => Math.max(1, p - 1))}
@@ -600,7 +673,7 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
           aria-labelledby="delete-animal-title"
           className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full p-6 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4">
             <h2 id="delete-animal-title" className="font-display text-lg font-bold text-slate-900">
               Excluir animal?
             </h2>
@@ -608,11 +681,11 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
               Tem certeza que deseja remover <strong>{deleteTarget.nome}</strong> do cadastro da
               clínica?
             </p>
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Cancelar
               </button>
@@ -622,7 +695,7 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
                   onDeleteAnimal(deleteTarget.id);
                   setDeleteTarget(null);
                 }}
-                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer"
               >
                 Excluir
               </button>

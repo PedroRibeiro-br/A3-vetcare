@@ -35,8 +35,32 @@ interface AccountsStoreFile {
   version: number;
   resetEpoch: number;
   lastResetAt: string;
+  explicitResetAt: string | null;
+  deletedUids: string[];
   adminCredential: AdminCredentialRecord | null;
   accounts: RegisteredAccountRecord[];
+}
+
+interface AdminWorkspaceData {
+  profile: {
+    id: string;
+    login: string;
+    nome: string;
+    cpf: string;
+    telefone: string;
+    dataNascimento: string;
+    endereco: string;
+    bairro: string;
+    complemento: string;
+    numero: string;
+    cargo: string;
+  };
+  animals: Record<string, unknown>[];
+  tutors: Record<string, unknown>[];
+  stock: Record<string, unknown>[];
+  appointments: Record<string, unknown>[];
+  notifications: Record<string, unknown>[];
+  updatedAt: string;
 }
 
 interface AdminSessionRecord {
@@ -50,6 +74,7 @@ interface AdminSessionRecord {
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = path.resolve(process.cwd(), '.vetcare-data');
 const STORE_PATH = path.join(DATA_DIR, 'accounts-store.json');
+const ADMIN_WORKSPACE_PATH = path.join(DATA_DIR, 'admin-workspace.json');
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const SESSION_SECRET = process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
 
@@ -64,52 +89,209 @@ const adminAuth = getAuth(adminApp);
 const adminSessions = new Map<string, AdminSessionRecord>();
 const authAttempts = new Map<string, { count: number; resetAt: number }>();
 
+function createInitialAdminWorkspace(): AdminWorkspaceData {
+  return {
+    profile: {
+      id: 'admin',
+      login: 'admin',
+      nome: 'Administrador VetCare',
+      cpf: '412.890.531-38',
+      telefone: '(77) 99124-8800',
+      dataNascimento: '1991-06-15',
+      endereco: 'Av. Olívia Flores',
+      bairro: 'Candeias',
+      complemento: 'Sala 204',
+      numero: '1280',
+      cargo: 'Super Usuário',
+    },
+    tutors: [
+      {
+        id: 'tut-1',
+        nome: 'João Silva',
+        cpf: '583.192.746-64',
+        telefone: '(77) 90000-0101',
+        dataNascimento: '1988-04-12',
+        endereco: 'Rua das Acácias',
+        bairro: 'Recreio',
+        numero: '245',
+        complemento: 'Casa',
+      },
+      {
+        id: 'tut-2',
+        nome: 'Maria Souza',
+        cpf: '294.761.835-19',
+        telefone: '(77) 90000-0102',
+        dataNascimento: '1993-09-23',
+        endereco: 'Av. Bartolomeu de Gusmão',
+        bairro: 'Jurema',
+        numero: '812',
+        complemento: 'Apto 302',
+      },
+    ],
+    animals: [
+      {
+        id: 'ani-1',
+        nome: 'Buddy',
+        especie: 'Cachorro',
+        raca: 'Golden',
+        tutorId: 'tut-1',
+        tutorNome: 'João Silva',
+        dataNascimento: '2022-03-14',
+        pesoKg: '28.5',
+        porte: 'Grande',
+      },
+      {
+        id: 'ani-2',
+        nome: 'Luna',
+        especie: 'Gato',
+        raca: 'SRD',
+        tutorId: 'tut-2',
+        tutorNome: 'Maria Souza',
+        dataNascimento: '2023-07-09',
+        pesoKg: '4.1',
+        porte: 'Pequeno',
+      },
+    ],
+    stock: [
+      {
+        id: 'est-1',
+        produto: 'Vacina Antirrábica',
+        categoria: 'Imunização',
+        quantidade: 20,
+        unidade: 'Dose',
+        estoqueMinimo: 10,
+      },
+      {
+        id: 'est-2',
+        produto: 'Ração Premium',
+        categoria: 'Nutrição',
+        quantidade: 50,
+        unidade: 'Kg',
+        estoqueMinimo: 15,
+      },
+    ],
+    appointments: [
+      {
+        id: 'con-1',
+        horario: '09:00',
+        data: new Date().toISOString().slice(0, 10),
+        animalId: 'ani-1',
+        animalNome: 'Buddy',
+        tutorNome: 'João Silva',
+        tipo: 'Consulta',
+        veterinario: 'Dra. Camila Nogueira',
+        status: 'Confirmada',
+        observacoes: 'Avaliação geral de rotina.',
+      },
+    ],
+    notifications: [
+      {
+        id: 'not-1',
+        titulo: 'Painel Administrativo Ativo',
+        descricao: 'As alterações feitas nesta conta ficam salvas automaticamente.',
+        horario: 'Agora',
+        lida: false,
+        targetTab: 'inicio',
+      },
+    ],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function writeJsonAtomic(filePath: string, data: unknown): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  const tmpPath = `${filePath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(tmpPath, filePath);
+}
+
 function ensureStoreExists(): AccountsStoreFile {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
   if (!fs.existsSync(STORE_PATH)) {
     const initialStore: AccountsStoreFile = {
-      version: 1,
+      version: 2,
       resetEpoch: 1,
       lastResetAt: new Date().toISOString(),
+      explicitResetAt: null,
+      deletedUids: [],
       adminCredential: null,
       accounts: [],
     };
-    writeStore(initialStore);
+    writeJsonAtomic(STORE_PATH, initialStore);
     return initialStore;
   }
   try {
     const raw = fs.readFileSync(STORE_PATH, 'utf8');
     const parsed = JSON.parse(raw) as Partial<AccountsStoreFile>;
     return {
-      version: 1,
+      version: 2,
       resetEpoch: typeof parsed.resetEpoch === 'number' ? parsed.resetEpoch : 1,
       lastResetAt:
         typeof parsed.lastResetAt === 'string' ? parsed.lastResetAt : new Date().toISOString(),
+      explicitResetAt:
+        typeof parsed.explicitResetAt === 'string' ? parsed.explicitResetAt : null,
+      deletedUids: Array.isArray(parsed.deletedUids)
+        ? parsed.deletedUids.filter((u): u is string => typeof u === 'string')
+        : [],
       adminCredential: parsed.adminCredential ?? null,
       accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
     };
   } catch {
     const fallbackStore: AccountsStoreFile = {
-      version: 1,
+      version: 2,
       resetEpoch: 1,
       lastResetAt: new Date().toISOString(),
+      explicitResetAt: null,
+      deletedUids: [],
       adminCredential: null,
       accounts: [],
     };
-    writeStore(fallbackStore);
+    writeJsonAtomic(STORE_PATH, fallbackStore);
     return fallbackStore;
   }
 }
 
-function writeStore(store: AccountsStoreFile): void {
+function ensureAdminWorkspaceExists(): AdminWorkspaceData {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
-  const tmpPath = `${STORE_PATH}.${process.pid}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), { encoding: 'utf8', mode: 0o600 });
-  fs.renameSync(tmpPath, STORE_PATH);
+  if (!fs.existsSync(ADMIN_WORKSPACE_PATH)) {
+    const initial = createInitialAdminWorkspace();
+    writeJsonAtomic(ADMIN_WORKSPACE_PATH, initial);
+    return initial;
+  }
+  try {
+    const raw = fs.readFileSync(ADMIN_WORKSPACE_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<AdminWorkspaceData>;
+    const fallback = createInitialAdminWorkspace();
+    return {
+      profile:
+        parsed.profile && typeof parsed.profile === 'object' ? parsed.profile : fallback.profile,
+      animals: Array.isArray(parsed.animals) ? parsed.animals : fallback.animals,
+      tutors: Array.isArray(parsed.tutors) ? parsed.tutors : fallback.tutors,
+      stock: Array.isArray(parsed.stock) ? parsed.stock : fallback.stock,
+      appointments: Array.isArray(parsed.appointments)
+        ? parsed.appointments
+        : fallback.appointments,
+      notifications: Array.isArray(parsed.notifications)
+        ? parsed.notifications
+        : fallback.notifications,
+      updatedAt:
+        typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    const fallback = createInitialAdminWorkspace();
+    writeJsonAtomic(ADMIN_WORKSPACE_PATH, fallback);
+    return fallback;
+  }
+}
+
+function writeStore(store: AccountsStoreFile): void {
+  writeJsonAtomic(STORE_PATH, store);
 }
 
 function getEnvPasscode(): string {
@@ -156,7 +338,6 @@ function verifySignedToken(rawToken: string): string | null {
 
 function createAdminSession(): { token: string; session: AdminSessionRecord } {
   const now = Date.now();
-  // Purge expired sessions
   for (const [id, sess] of adminSessions.entries()) {
     if (sess.expiresAt <= now) {
       adminSessions.delete(id);
@@ -393,6 +574,51 @@ async function startServer() {
   });
 
   /* ------------------------------------------------------------------------ */
+  /*                     SUPER-USER ADMIN CLINIC WORKSPACE                    */
+  /* ------------------------------------------------------------------------ */
+
+  app.get('/api/admin/workspace', requireSuperAdmin, (_req, res) => {
+    const workspace = ensureAdminWorkspaceExists();
+    res.json(workspace);
+  });
+
+  app.put(
+    '/api/admin/workspace',
+    express.json({ limit: '2mb' }),
+    requireSuperAdmin,
+    (req, res) => {
+      const body = req.body as Partial<AdminWorkspaceData>;
+      if (!body || typeof body !== 'object') {
+        res.status(400).json({ error: 'Dados de workspace inválidos.' });
+        return;
+      }
+      const current = ensureAdminWorkspaceExists();
+      const nextWorkspace: AdminWorkspaceData = {
+        profile:
+          body.profile && typeof body.profile === 'object' ? body.profile : current.profile,
+        animals: Array.isArray(body.animals) ? body.animals.slice(0, 500) : current.animals,
+        tutors: Array.isArray(body.tutors) ? body.tutors.slice(0, 500) : current.tutors,
+        stock: Array.isArray(body.stock) ? body.stock.slice(0, 500) : current.stock,
+        appointments: Array.isArray(body.appointments)
+          ? body.appointments.slice(0, 500)
+          : current.appointments,
+        notifications: Array.isArray(body.notifications)
+          ? body.notifications.slice(0, 200)
+          : current.notifications,
+        updatedAt: new Date().toISOString(),
+      };
+      writeJsonAtomic(ADMIN_WORKSPACE_PATH, nextWorkspace);
+      res.json({ ok: true, updatedAt: nextWorkspace.updatedAt });
+    }
+  );
+
+  app.post('/api/admin/workspace/reset', requireSuperAdmin, (_req, res) => {
+    const reset = createInitialAdminWorkspace();
+    writeJsonAtomic(ADMIN_WORKSPACE_PATH, reset);
+    res.json(reset);
+  });
+
+  /* ------------------------------------------------------------------------ */
   /*                    SUPER-USER ACCOUNT MANAGEMENT ROUTES                  */
   /* ------------------------------------------------------------------------ */
 
@@ -453,6 +679,9 @@ async function startServer() {
       res.status(404).json({ error: 'Usuário não encontrado.' });
       return;
     }
+    if (!store.deletedUids.includes(uid)) {
+      store.deletedUids.push(uid);
+    }
     writeStore(store);
     res.json({ deletedUid: uid, remainingUsers: store.accounts.length });
   });
@@ -460,9 +689,12 @@ async function startServer() {
   app.post('/api/admin/reset-users', requireSuperAdmin, (_req, res) => {
     const store = ensureStoreExists();
     const clearedCount = store.accounts.length;
+    const nowIso = new Date().toISOString();
     store.accounts = [];
+    store.deletedUids = [];
     store.resetEpoch += 1;
-    store.lastResetAt = new Date().toISOString();
+    store.lastResetAt = nowIso;
+    store.explicitResetAt = nowIso;
     writeStore(store);
 
     res.json({
@@ -499,6 +731,8 @@ async function startServer() {
     }
 
     const store = ensureStoreExists();
+    store.deletedUids = store.deletedUids.filter((id) => id !== uid);
+
     const existing = store.accounts.find((acc) => acc.uid === uid);
     if (existing && existing.status === 'blocked') {
       res.status(403).json({
@@ -548,33 +782,111 @@ async function startServer() {
     const decoded = await verifyFirebaseCaller(req, res);
     if (!decoded) return;
 
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const syncProfile =
+      body.syncProfile && typeof body.syncProfile === 'object'
+        ? (body.syncProfile as Record<string, unknown>)
+        : null;
+
     const store = ensureStoreExists();
     const account = store.accounts.find((acc) => acc.uid === decoded.uid);
-    if (!account) {
+
+    if (account) {
+      if (account.status === 'blocked') {
+        res.status(403).json({
+          allowed: false,
+          code: 'ACCOUNT_BLOCKED',
+          error: 'Esta conta foi bloqueada pelo administrador.',
+        });
+        return;
+      }
+
+      account.lastLoginAt = new Date().toISOString();
+      if (decoded.email) {
+        account.email = decoded.email.trim().toLowerCase();
+      }
+      if (syncProfile) {
+        const sNome = safeBoundedString(syncProfile.nome, 120);
+        const sCpf = safeBoundedString(syncProfile.cpf, 20);
+        const sTel = safeBoundedString(syncProfile.telefone, 30);
+        const sCargo = safeBoundedString(syncProfile.cargo, 100);
+        if (sNome) account.nome = sNome;
+        if (sCpf) account.cpf = sCpf;
+        if (sTel) account.telefone = sTel;
+        if (sCargo) account.cargo = sCargo;
+        account.updatedAt = account.lastLoginAt;
+      }
+      writeStore(store);
+      res.json({ allowed: true, account });
+      return;
+    }
+
+    // Account not in local JSON store yet: verify if explicitly deleted or explicitly reset by admin.
+    if (store.deletedUids.includes(decoded.uid)) {
       res.status(403).json({
         allowed: false,
         code: 'ACCOUNT_RESET_OR_NOT_REGISTERED',
         error:
-          'Sua conta foi zerada ou removida pelo administrador. Realize um novo cadastro para acessar o painel.',
+          'Sua conta foi removida pelo administrador. Realize um novo cadastro para acessar o painel.',
       });
       return;
     }
 
-    if (account.status === 'blocked') {
-      res.status(403).json({
-        allowed: false,
-        code: 'ACCOUNT_BLOCKED',
-        error: 'Esta conta foi bloqueada pelo administrador.',
-      });
+    if (store.explicitResetAt) {
+      const resetMs = Date.parse(store.explicitResetAt);
+      const profileDateRaw =
+        (typeof syncProfile?.updatedAtIso === 'string' && syncProfile.updatedAtIso) ||
+        (typeof syncProfile?.createdAtIso === 'string' && syncProfile.createdAtIso) ||
+        '';
+      const profileMs = Date.parse(profileDateRaw);
+      if (!Number.isFinite(profileMs) || profileMs <= resetMs) {
+        res.status(403).json({
+          allowed: false,
+          code: 'ACCOUNT_RESET_OR_NOT_REGISTERED',
+          error:
+            'Os cadastros anteriores foram zerados pelo administrador. Realize um novo cadastro para acessar o painel.',
+        });
+        return;
+      }
+    }
+
+    // No explicit admin deletion or reset affects this account: re-hydrate from Firestore profile seamlessly.
+    const sNome = safeBoundedString(syncProfile?.nome ?? decoded.name, 120);
+    const sCpf = safeBoundedString(syncProfile?.cpf, 20);
+    const sTel = safeBoundedString(syncProfile?.telefone, 30);
+    const sCargo = safeBoundedString(syncProfile?.cargo, 100) || 'Membro da Equipe VetCare';
+    const email = (decoded.email ?? '').trim().toLowerCase();
+
+    if (sNome && sCpf && sTel && email) {
+      const nowIso = new Date().toISOString();
+      const restoredRecord: RegisteredAccountRecord = {
+        uid: decoded.uid,
+        email,
+        nome: sNome,
+        cpf: sCpf,
+        telefone: sTel,
+        cargo: sCargo,
+        role: 'user',
+        status: 'active',
+        createdAt:
+          typeof syncProfile?.createdAtIso === 'string' && syncProfile.createdAtIso
+            ? syncProfile.createdAtIso
+            : nowIso,
+        updatedAt: nowIso,
+        lastLoginAt: nowIso,
+        resetEpoch: store.resetEpoch,
+      };
+      store.accounts.push(restoredRecord);
+      writeStore(store);
+      res.json({ allowed: true, account: restoredRecord });
       return;
     }
 
-    account.lastLoginAt = new Date().toISOString();
-    if (decoded.email) {
-      account.email = decoded.email.trim().toLowerCase();
-    }
-    writeStore(store);
-    res.json({ allowed: true, account });
+    res.status(403).json({
+      allowed: false,
+      code: 'ACCOUNT_RESET_OR_NOT_REGISTERED',
+      error: 'Complete seu cadastro para acessar o painel.',
+    });
   });
 
   /* ------------------------------------------------------------------------ */
