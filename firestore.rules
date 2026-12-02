@@ -1,0 +1,612 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net (Default-Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Synchronized with firebase-blueprint.json)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'nome', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'nome',
+          'cpf',
+          'telefone',
+          'dataNascimento',
+          'endereco',
+          'bairro',
+          'complemento',
+          'numero',
+          'cargo',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isBoundedString(data.email, 1, 160)
+        && isBoundedString(data.nome, 1, 120)
+        && isOptionalString(data, 'cpf', 20)
+        && isOptionalString(data, 'telefone', 30)
+        && isOptionalString(data, 'dataNascimento', 20)
+        && isOptionalString(data, 'endereco', 160)
+        && isOptionalString(data, 'bairro', 100)
+        && isOptionalString(data, 'complemento', 120)
+        && isOptionalString(data, 'numero', 20)
+        && isOptionalString(data, 'cargo', 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserFile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'mimeType',
+          'sizeBytes',
+          'category',
+          'storagePath',
+          'storageProvider',
+          'uploadedAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'mimeType',
+          'sizeBytes',
+          'category',
+          'petName',
+          'storagePath',
+          'downloadUrl',
+          'storageProvider',
+          'uploadedAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isBoundedString(data.name, 1, 200)
+        && isBoundedString(data.mimeType, 1, 120)
+        && data.sizeBytes is number
+        && data.sizeBytes >= 0
+        && data.sizeBytes <= 52428800
+        && data.category in ['Prontuário', 'Exame', 'Vacina', 'Imagem', 'Documento', 'Outro']
+        && isOptionalString(data, 'petName', 100)
+        && isBoundedString(data.storagePath, 1, 350)
+        && isOptionalString(data, 'downloadUrl', 1200)
+        && data.storageProvider in ['firebase-storage', 'google-drive']
+        && data.uploadedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnimalRecord(data, userId) {
+      return data.keys().hasAll(['ownerId', 'nome', 'especie', 'porte', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'nome',
+          'especie',
+          'raca',
+          'tutorId',
+          'tutorNome',
+          'dataNascimento',
+          'pesoKg',
+          'porte',
+          'fotoUrl',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isBoundedString(data.nome, 1, 100)
+        && data.especie in ['Cachorro', 'Gato', 'Ave', 'Roedor', 'Réptil', 'Outro']
+        && isOptionalString(data, 'raca', 80)
+        && isOptionalString(data, 'tutorId', 128)
+        && isOptionalString(data, 'tutorNome', 120)
+        && isOptionalString(data, 'dataNascimento', 20)
+        && isOptionalString(data, 'pesoKg', 20)
+        && data.porte in ['Pequeno', 'Médio', 'Grande']
+        && isOptionalString(data, 'fotoUrl', 1200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTutorRecord(data, userId) {
+      return data.keys().hasAll(['ownerId', 'nome', 'cpf', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'nome',
+          'cpf',
+          'telefone',
+          'dataNascimento',
+          'endereco',
+          'bairro',
+          'numero',
+          'complemento',
+          'fotoUrl',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isBoundedString(data.nome, 1, 120)
+        && isBoundedString(data.cpf, 1, 20)
+        && isOptionalString(data, 'telefone', 30)
+        && isOptionalString(data, 'dataNascimento', 20)
+        && isOptionalString(data, 'endereco', 160)
+        && isOptionalString(data, 'bairro', 100)
+        && isOptionalString(data, 'numero', 20)
+        && isOptionalString(data, 'complemento', 120)
+        && isOptionalString(data, 'fotoUrl', 1200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStockRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'produto',
+          'categoria',
+          'quantidade',
+          'unidade',
+          'estoqueMinimo',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'produto',
+          'categoria',
+          'quantidade',
+          'unidade',
+          'estoqueMinimo',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isBoundedString(data.produto, 1, 120)
+        && isBoundedString(data.categoria, 1, 60)
+        && data.quantidade is number
+        && data.quantidade >= 0
+        && data.unidade in ['Dose', 'Kg', 'Frasco', 'Caixa', 'Unidade']
+        && data.estoqueMinimo is number
+        && data.estoqueMinimo >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppointmentRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'horario',
+          'data',
+          'animalId',
+          'animalNome',
+          'tipo',
+          'veterinario',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'horario',
+          'data',
+          'animalId',
+          'animalNome',
+          'tutorNome',
+          'tipo',
+          'veterinario',
+          'status',
+          'observacoes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isBoundedString(data.horario, 1, 10)
+        && isBoundedString(data.data, 1, 20)
+        && isBoundedString(data.animalId, 1, 128)
+        && isBoundedString(data.animalNome, 1, 100)
+        && isOptionalString(data, 'tutorNome', 120)
+        && isBoundedString(data.tipo, 1, 80)
+        && isBoundedString(data.veterinario, 1, 120)
+        && data.status in ['Agendada', 'Confirmada', 'Em atendimento', 'Concluída', 'Cancelada']
+        && isOptionalString(data, 'observacoes', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotificationRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'titulo',
+          'descricao',
+          'horario',
+          'lida',
+          'targetTab',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'titulo',
+          'descricao',
+          'horario',
+          'lida',
+          'targetTab',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isBoundedString(data.titulo, 1, 120)
+        && isBoundedString(data.descricao, 1, 300)
+        && isBoundedString(data.horario, 1, 40)
+        && data.lida is bool
+        && data.targetTab in ['inicio', 'animais', 'tutores', 'estoque', 'consultas', 'relatorios', 'drive', 'configuracoes']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Match Blocks (Strict Per-User Isolation)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      // PII Isolation: Only the owner can read their own profile; never allow listing /users
+      allow get: if isValidId(userId)
+        && isOwner(userId)
+        && (resource == null || existing().uid == request.auth.uid);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'email',
+          'nome',
+          'cpf',
+          'telefone',
+          'dataNascimento',
+          'endereco',
+          'bairro',
+          'complemento',
+          'numero',
+          'cargo',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerified() && isValidId(userId) && request.auth.uid == userId;
+
+      // User Uploaded Files Metadata
+      match /files/{fileId} {
+        allow get: if isValidId(userId)
+          && isValidId(fileId)
+          && isOwner(userId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(fileId)
+          && request.auth.uid == userId
+          && isValidUserFile(incoming(), userId)
+          && incoming().uploadedAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(fileId)
+          && request.auth.uid == userId
+          && isValidUserFile(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().uploadedAt == existing().uploadedAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'petName', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['downloadUrl', 'updatedAt'])
+          )
+          && parentUserExists(userId);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(fileId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // User-Owned Animals
+      match /animals/{animalId} {
+        allow get: if isValidId(userId)
+          && isValidId(animalId)
+          && isOwner(userId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(animalId)
+          && request.auth.uid == userId
+          && isValidAnimalRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(animalId)
+          && request.auth.uid == userId
+          && isValidAnimalRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['tutorNome', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'nome',
+              'especie',
+              'raca',
+              'tutorId',
+              'tutorNome',
+              'dataNascimento',
+              'pesoKg',
+              'porte',
+              'fotoUrl',
+              'updatedAt'
+            ])
+          )
+          && parentUserExists(userId);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(animalId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // User-Owned Tutors
+      match /tutors/{tutorId} {
+        allow get: if isValidId(userId)
+          && isValidId(tutorId)
+          && isOwner(userId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(tutorId)
+          && request.auth.uid == userId
+          && isValidTutorRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(tutorId)
+          && request.auth.uid == userId
+          && isValidTutorRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nome',
+            'cpf',
+            'telefone',
+            'dataNascimento',
+            'endereco',
+            'bairro',
+            'numero',
+            'complemento',
+            'fotoUrl',
+            'updatedAt'
+          ])
+          && parentUserExists(userId);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(tutorId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // User-Owned Clinic Stock
+      match /stock/{stockId} {
+        allow get: if isValidId(userId)
+          && isValidId(stockId)
+          && isOwner(userId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(stockId)
+          && request.auth.uid == userId
+          && isValidStockRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(stockId)
+          && request.auth.uid == userId
+          && isValidStockRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'produto',
+              'categoria',
+              'quantidade',
+              'unidade',
+              'estoqueMinimo',
+              'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['quantidade', 'updatedAt'])
+          )
+          && parentUserExists(userId);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(stockId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // User-Owned Appointments (with Terminal State Locking)
+      match /appointments/{appointmentId} {
+        allow get: if isValidId(userId)
+          && isValidId(appointmentId)
+          && isOwner(userId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(appointmentId)
+          && request.auth.uid == userId
+          && isValidAppointmentRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(appointmentId)
+          && request.auth.uid == userId
+          && isValidAppointmentRecord(incoming(), userId)
+          && !(existing().status in ['Concluída', 'Cancelada'])
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'horario',
+              'data',
+              'animalId',
+              'animalNome',
+              'tutorNome',
+              'tipo',
+              'veterinario',
+              'status',
+              'observacoes',
+              'updatedAt'
+            ])
+          )
+          && parentUserExists(userId);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(appointmentId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // User-Owned Notifications
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId)
+          && isValidId(notificationId)
+          && isOwner(userId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(notificationId)
+          && request.auth.uid == userId
+          && isValidNotificationRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(notificationId)
+          && request.auth.uid == userId
+          && isValidNotificationRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['lida', 'updatedAt'])
+          && parentUserExists(userId);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(notificationId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

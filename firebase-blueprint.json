@@ -1,0 +1,445 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Account profile and contact information owned exclusively by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "cpf": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "telefone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "dataNascimento": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "endereco": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "bairro": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "complemento": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "numero": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "cargo": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "nome", "createdAt", "updatedAt"]
+    },
+    "UserFile": {
+      "title": "UserFile",
+      "description": "Metadata and upload timestamps for user-owned files stored in Firebase Storage or Google Drive.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Prontuário", "Exame", "Vacina", "Imagem", "Documento", "Outro"]
+        },
+        "petName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "storagePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 350
+        },
+        "downloadUrl": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "storageProvider": {
+          "type": "string",
+          "enum": ["firebase-storage", "google-drive"]
+        },
+        "uploadedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "mimeType",
+        "sizeBytes",
+        "category",
+        "storagePath",
+        "storageProvider",
+        "uploadedAt",
+        "updatedAt"
+      ]
+    },
+    "AnimalRecord": {
+      "title": "AnimalRecord",
+      "description": "Veterinary patient record owned by a specific clinic account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "especie": {
+          "type": "string",
+          "enum": ["Cachorro", "Gato", "Ave", "Roedor", "Réptil", "Outro"]
+        },
+        "raca": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "tutorId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "tutorNome": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "dataNascimento": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "pesoKg": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "porte": {
+          "type": "string",
+          "enum": ["Pequeno", "Médio", "Grande"]
+        },
+        "fotoUrl": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "nome", "especie", "porte", "createdAt", "updatedAt"]
+    },
+    "TutorRecord": {
+      "title": "TutorRecord",
+      "description": "Pet owner (tutor) record owned by a specific clinic account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "cpf": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "telefone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "dataNascimento": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "endereco": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "bairro": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "numero": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "complemento": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "fotoUrl": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "nome", "cpf", "createdAt", "updatedAt"]
+    },
+    "StockRecord": {
+      "title": "StockRecord",
+      "description": "Clinic inventory item owned by a specific clinic account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "produto": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "categoria": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "quantidade": {
+          "type": "number"
+        },
+        "unidade": {
+          "type": "string",
+          "enum": ["Dose", "Kg", "Frasco", "Caixa", "Unidade"]
+        },
+        "estoqueMinimo": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "produto",
+        "categoria",
+        "quantidade",
+        "unidade",
+        "estoqueMinimo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppointmentRecord": {
+      "title": "AppointmentRecord",
+      "description": "Veterinary appointment scheduled within a user's clinic workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "horario": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "animalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "animalNome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "tutorNome": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "tipo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "veterinario": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Agendada", "Confirmada", "Em atendimento", "Concluída", "Cancelada"]
+        },
+        "observacoes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "horario",
+        "data",
+        "animalId",
+        "animalNome",
+        "tipo",
+        "veterinario",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NotificationRecord": {
+      "title": "NotificationRecord",
+      "description": "Clinic alert or reminder notification owned by a specific clinic account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "titulo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "descricao": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "horario": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "lida": {
+          "type": "boolean"
+        },
+        "targetTab": {
+          "type": "string",
+          "enum": ["inicio", "animais", "tutores", "estoque", "consultas", "relatorios", "drive", "configuracoes"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "titulo", "descricao", "horario", "lida", "targetTab", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile and contact information."
+    },
+    "/users/{userId}/files/{fileId}": {
+      "schema": { "$ref": "#/entities/UserFile" },
+      "description": "User-owned uploaded file metadata and upload timestamps."
+    },
+    "/users/{userId}/animals/{animalId}": {
+      "schema": { "$ref": "#/entities/AnimalRecord" },
+      "description": "User-owned animal patient records."
+    },
+    "/users/{userId}/tutors/{tutorId}": {
+      "schema": { "$ref": "#/entities/TutorRecord" },
+      "description": "User-owned tutor contact records."
+    },
+    "/users/{userId}/stock/{stockId}": {
+      "schema": { "$ref": "#/entities/StockRecord" },
+      "description": "User-owned clinic stock inventory items."
+    },
+    "/users/{userId}/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/AppointmentRecord" },
+      "description": "User-owned clinical appointments."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationRecord" },
+      "description": "User-owned clinical alert notifications."
+    }
+  }
+}

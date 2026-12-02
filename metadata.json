@@ -1,0 +1,8 @@
+{
+  "name": "VetCare — Clínica Veterinária",
+  "description": "Sistema de gestão para clínicas veterinárias com controle de animais, tutores, consultas, estoque e relatórios.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
