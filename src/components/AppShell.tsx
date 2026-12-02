@@ -14,22 +14,28 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { ClinicNotification, DashboardTab, UserAccount } from '../types';
+import { AdminRole, ClinicNotification, DashboardTab, UserAccount } from '../types';
 import { VetCareLogo } from './VetCareLogo';
+
+export type AppUserRole = AdminRole | 'user';
 
 interface AppShellProps {
   activeTab: DashboardTab;
   onSelectTab: (tab: DashboardTab) => void;
   onLogout: () => void;
   user: UserAccount;
-  isSuperAdmin?: boolean;
+  userRole?: AppUserRole;
   notifications: ClinicNotification[];
   onMarkAllRead: () => void;
   onClickNotification: (notification: ClinicNotification) => void;
   children: React.ReactNode;
 }
 
-const NAV_ITEMS: { id: DashboardTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+const ADMIN_CLINIC_NAV_ITEMS: {
+  id: DashboardTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
   { id: 'inicio', label: 'Início', icon: Home },
   { id: 'animais', label: 'Animais', icon: PawPrint },
   { id: 'tutores', label: 'Tutores', icon: User },
@@ -40,12 +46,23 @@ const NAV_ITEMS: { id: DashboardTab; label: string; icon: React.ComponentType<{ 
   { id: 'configuracoes', label: 'Configurações', icon: Settings },
 ];
 
+const REGULAR_USER_NAV_ITEMS: {
+  id: DashboardTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'inicio', label: 'Início', icon: Home },
+  { id: 'animais', label: 'Animais', icon: PawPrint },
+  { id: 'consultas', label: 'Consultas', icon: CalendarClock },
+  { id: 'configuracoes', label: 'Configurações', icon: Settings },
+];
+
 export const AppShell: React.FC<AppShellProps> = ({
   activeTab,
   onSelectTab,
   onLogout,
   user,
-  isSuperAdmin = false,
+  userRole = 'user',
   notifications,
   onMarkAllRead,
   onClickNotification,
@@ -55,12 +72,17 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [notifOpen, setNotifOpen] = useState(false);
   const [headerPetsFailed, setHeaderPetsFailed] = useState(false);
 
-  const navItems = isSuperAdmin
-    ? [
-        { id: 'admin-contas' as DashboardTab, label: 'Contas (Admin)', icon: ShieldCheck },
-        ...NAV_ITEMS,
-      ]
-    : NAV_ITEMS;
+  const navItems =
+    userRole === 'superadmin'
+      ? [
+          { id: 'admin-contas' as DashboardTab, label: 'Contas (Admin)', icon: ShieldCheck },
+          ...ADMIN_CLINIC_NAV_ITEMS,
+        ]
+      : userRole === 'clinic_admin'
+      ? ADMIN_CLINIC_NAV_ITEMS
+      : REGULAR_USER_NAV_ITEMS;
+
+  const canOpenSettings = true;
 
   const unreadCount = notifications.filter((n) => !n.lida).length;
 
@@ -89,9 +111,9 @@ export const AppShell: React.FC<AppShellProps> = ({
       <div className="px-5 pt-5 pb-4 flex items-center justify-between gap-3">
         <button
           type="button"
-          onClick={() => handleNavClick('configuracoes')}
-          title={`Perfil: ${user.nome}`}
-          aria-label="Abrir perfil e configurações"
+          onClick={() => handleNavClick(canOpenSettings ? 'configuracoes' : 'inicio')}
+          title={canOpenSettings ? `Perfil: ${user.nome}` : user.nome}
+          aria-label={canOpenSettings ? 'Abrir perfil e configurações' : `Conta: ${user.nome}`}
           className="w-12 h-12 rounded-full border-2 border-slate-900 bg-[#286142] flex items-center justify-center text-white hover:bg-[#6CB288] transition-colors cursor-pointer shrink-0"
         >
           <User className="w-6 h-6" />
@@ -154,7 +176,11 @@ export const AppShell: React.FC<AppShellProps> = ({
         <div className="px-2">
           <div className="text-xs font-semibold text-white truncate">{user.nome}</div>
           <div className="text-[11px] text-white/75 truncate">
-            {isSuperAdmin ? 'Super Usuário (admin)' : user.cargo}
+            {userRole === 'superadmin'
+              ? 'Super Usuário (admin)'
+              : userRole === 'clinic_admin'
+              ? 'Admin Clínica (vetcareadm)'
+              : user.cargo}
           </div>
         </div>
         <button
@@ -204,8 +230,8 @@ export const AppShell: React.FC<AppShellProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => handleNavClick('configuracoes')}
-            aria-label="Conta"
+            onClick={() => handleNavClick(canOpenSettings ? 'configuracoes' : 'inicio')}
+            aria-label={canOpenSettings ? 'Conta' : 'Início'}
             className="p-2 rounded-lg hover:bg-white/10 cursor-pointer"
           >
             <User className="w-5 h-5" />

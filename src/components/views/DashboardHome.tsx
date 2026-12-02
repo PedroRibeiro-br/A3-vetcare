@@ -7,6 +7,7 @@ interface DashboardHomeProps {
   totalTutores: number;
   consultasHoje: number;
   proximasConsultas: Appointment[];
+  showTutorsCard?: boolean;
   onNavigate: (tab: DashboardTab) => void;
 }
 
@@ -15,6 +16,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
   totalTutores,
   consultasHoje,
   proximasConsultas,
+  showTutorsCard = true,
   onNavigate,
 }) => {
   return (
@@ -34,8 +36,12 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
         </div>
       </div>
 
-      {/* 3 Sage Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6 lg:gap-7">
+      {/* Metric Cards */}
+      <div
+        className={`grid grid-cols-1 ${
+          showTutorsCard ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+        } gap-4 sm:gap-6 lg:gap-7`}
+      >
         <button
           type="button"
           onClick={() => onNavigate('animais')}
@@ -52,21 +58,23 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
           </span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('tutores')}
-          className="group rounded-2xl bg-[#BDE0CC] hover:bg-[#B0D9C1] border border-slate-900/50 p-5 sm:px-6 sm:py-7 flex flex-col items-center justify-center text-center transition-colors cursor-pointer"
-        >
-          <div className="w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center mb-2.5 sm:mb-3 text-slate-900">
-            <Users className="w-9 h-9 sm:w-11 sm:h-11" />
-          </div>
-          <span className="text-sm sm:text-base font-medium text-slate-900 mb-1">
-            Total de tutores
-          </span>
-          <span className="font-display text-3xl sm:text-4xl font-bold text-slate-950 tabular-nums">
-            {totalTutores}
-          </span>
-        </button>
+        {showTutorsCard && (
+          <button
+            type="button"
+            onClick={() => onNavigate('tutores')}
+            className="group rounded-2xl bg-[#BDE0CC] hover:bg-[#B0D9C1] border border-slate-900/50 p-5 sm:px-6 sm:py-7 flex flex-col items-center justify-center text-center transition-colors cursor-pointer"
+          >
+            <div className="w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center mb-2.5 sm:mb-3 text-slate-900">
+              <Users className="w-9 h-9 sm:w-11 sm:h-11" />
+            </div>
+            <span className="text-sm sm:text-base font-medium text-slate-900 mb-1">
+              Total de tutores
+            </span>
+            <span className="font-display text-3xl sm:text-4xl font-bold text-slate-950 tabular-nums">
+              {totalTutores}
+            </span>
+          </button>
+        )}
 
         <button
           type="button"

@@ -1,11 +1,14 @@
 import { User } from 'firebase/auth';
 import {
+  AdminRole,
   AdminSessionInfo,
   AdminSetupStatus,
+  AdminUsername,
   Animal,
   Appointment,
   ClinicNotification,
   ManagedAccountRecord,
+  StatusConsulta,
   StockItem,
   Tutor,
   UserAccount,
@@ -27,6 +30,13 @@ export interface AdminAccountsResponse {
     role: 'superadmin';
     status: 'active';
   };
+  clinicAdminAccount?: {
+    username: 'vetcareadm';
+    nome: string;
+    cargo: string;
+    role: AdminRole;
+    status: 'active';
+  };
   accounts: ManagedAccountRecord[];
   resetEpoch: number;
   lastResetAt: string;
@@ -39,6 +49,14 @@ export interface AdminWorkspacePayload {
   stock: StockItem[];
   appointments: Appointment[];
   notifications: ClinicNotification[];
+  updatedAt?: string;
+}
+
+export interface ClinicSyncResponse {
+  animals: Animal[];
+  appointments: Appointment[];
+  deletedAnimalIds: string[];
+  deletedAppointmentIds: string[];
   updatedAt?: string;
 }
 
@@ -57,8 +75,10 @@ async function parseJsonSafe<T>(
   }
 }
 
-export async function fetchAdminStatus(): Promise<AdminSetupStatus> {
-  const res = await fetch('/api/admin/status');
+export async function fetchAdminStatus(
+  login: AdminUsername = 'admin'
+): Promise<AdminSetupStatus> {
+  const res = await fetch(`/api/admin/status?login=${encodeURIComponent(login)}`);
   const { isJson, data } = await parseJsonSafe<AdminSetupStatus>(res);
   if (!isJson) {
     throw new Error('O login administrativo requer o servidor VetCare ativo.');
@@ -70,13 +90,14 @@ export async function fetchAdminStatus(): Promise<AdminSetupStatus> {
 }
 
 export async function bootstrapAdminAccount(
+  login: AdminUsername,
   password: string,
   confirmPassword: string
 ): Promise<AdminSessionInfo> {
   const res = await fetch('/api/admin/bootstrap', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ login: 'admin', password, confirmPassword }),
+    body: JSON.stringify({ login, password, confirmPassword }),
   });
   const { isJson, data } = await parseJsonSafe<{
     token: string;
@@ -86,19 +107,19 @@ export async function bootstrapAdminAccount(
     throw new Error('O login administrativo requer o servidor VetCare ativo.');
   }
   if (!res.ok || !data.token || !data.admin) {
-    throw new Error(data.error || 'Não foi possível ativar a conta de administrador.');
+    throw new Error(data.error || 'Não foi possível ativar a conta administrativa.');
   }
   return { token: data.token, ...data.admin };
 }
 
 export async function loginAdminAccount(
-  login: string,
+  login: AdminUsername,
   password: string
 ): Promise<AdminSessionInfo> {
   const res = await fetch('/api/admin/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ login: login.trim(), password }),
+    body: JSON.stringify({ login: login.trim().toLowerCase(), password }),
   });
   const { isJson, data } = await parseJsonSafe<{
     token: string;
@@ -141,20 +162,27 @@ export async function fetchAdminWorkspace(token: string): Promise<AdminWorkspace
 
 export async function saveAdminWorkspace(
   token: string,
-  payload: Omit<AdminWorkspacePayload, 'updatedAt'>
-): Promise<void> {
+  payload: Omit<AdminWorkspacePayload, 'updatedAt'>,
+  clientUpdatedAt?: string
+): Promise<{ updatedAt?: string; animals?: Animal[]; appointments?: Appointment[] }> {
   const res = await fetch('/api/admin/workspace', {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, clientUpdatedAt }),
   });
-  const { data } = await parseJsonSafe<{ ok: boolean }>(res);
+  const { data } = await parseJsonSafe<{
+    ok: boolean;
+    updatedAt?: string;
+    animals?: Animal[];
+    appointments?: Appointment[];
+  }>(res);
   if (!res.ok) {
     throw new Error(data.error || 'Não foi possível salvar os dados no servidor.');
   }
+  return data;
 }
 
 export async function resetAdminWorkspace(token: string): Promise<AdminWorkspacePayload> {
@@ -245,12 +273,16 @@ export async function registerUserInServerDirectory(
         nome: profile.nome ?? firebaseUser.displayName ?? '',
         cpf: profile.cpf ?? '',
         telefone: profile.telefone ?? '',
+        dataNascimento: profile.dataNascimento ?? '',
+        endereco: profile.endereco ?? '',
+        bairro: profile.bairro ?? '',
+        numero: profile.numero ?? '',
+        complemento: profile.complemento ?? '',
         cargo: profile.cargo ?? 'Membro da Equipe VetCare',
       }),
     });
     const { isJson, data } = await parseJsonSafe<AccessCheckResult>(res);
     if (!isJson) {
-      // Static deploy without Express API: Firebase + Firestore rules still enforce isolation.
       return { allowed: true, offlineFallback: true };
     }
     if (!res.ok) {
@@ -272,6 +304,11 @@ export async function checkUserAccessInServerDirectory(
     nome?: string;
     cpf?: string;
     telefone?: string;
+    dataNascimento?: string;
+    endereco?: string;
+    bairro?: string;
+    numero?: string;
+    complemento?: string;
     cargo?: string;
     createdAtIso?: string;
     updatedAtIso?: string;
@@ -301,5 +338,154 @@ export async function checkUserAccessInServerDirectory(
     return { allowed: true, account: data.account };
   } catch {
     return { allowed: true, offlineFallback: true };
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*          CONVENTIONAL USER <-> ADMIN SHARED CLINIC SYNC ENDPOINTS          */
+/* -------------------------------------------------------------------------- */
+
+export async function syncClinicRecords(
+  firebaseUser: User,
+  payload: {
+    animals: Animal[];
+    appointments: Appointment[];
+    ownerNome: string;
+    ownerProfile?: Partial<Omit<UserAccount, 'id'>>;
+  }
+): Promise<ClinicSyncResponse | null> {
+  try {
+    const idToken = await firebaseUser.getIdToken();
+    const res = await fetch('/api/clinic/sync', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const { isJson, data } = await parseJsonSafe<ClinicSyncResponse>(res);
+    if (!isJson || !res.ok) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertSharedAnimal(
+  firebaseUser: User,
+  animal: Animal,
+  ownerNome?: string,
+  ownerProfile?: Partial<Omit<UserAccount, 'id'>>
+): Promise<Animal | null> {
+  try {
+    const idToken = await firebaseUser.getIdToken();
+    const res = await fetch('/api/clinic/animals', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        ...animal,
+        ownerNome: ownerNome || animal.ownerNome,
+        ownerProfile,
+      }),
+    });
+    const { isJson, data } = await parseJsonSafe<{ animal: Animal }>(res);
+    if (!isJson || !res.ok) return null;
+    return data.animal ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteSharedAnimal(firebaseUser: User, id: string): Promise<void> {
+  try {
+    const idToken = await firebaseUser.getIdToken();
+    await fetch(`/api/clinic/animals/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+  } catch {
+    // Ignore transient network errors; next sync reconciles
+  }
+}
+
+export async function upsertSharedAppointment(
+  firebaseUser: User,
+  appointment: Appointment,
+  ownerNome?: string
+): Promise<Appointment | null> {
+  try {
+    const idToken = await firebaseUser.getIdToken();
+    const res = await fetch('/api/clinic/appointments', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ ...appointment, ownerNome: ownerNome || appointment.ownerNome }),
+    });
+    const { isJson, data } = await parseJsonSafe<{ appointment: Appointment }>(res);
+    if (!isJson || !res.ok) return null;
+    return data.appointment ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateSharedAppointment(
+  firebaseUser: User,
+  appointment: Appointment,
+  ownerNome?: string
+): Promise<Appointment | null> {
+  try {
+    const idToken = await firebaseUser.getIdToken();
+    const res = await fetch(`/api/clinic/appointments/${encodeURIComponent(appointment.id)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ ...appointment, ownerNome: ownerNome || appointment.ownerNome }),
+    });
+    const { isJson, data } = await parseJsonSafe<{ appointment: Appointment }>(res);
+    if (!isJson || !res.ok) return null;
+    return data.appointment ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateSharedAppointmentStatus(
+  firebaseUser: User,
+  id: string,
+  status: StatusConsulta
+): Promise<void> {
+  try {
+    const idToken = await firebaseUser.getIdToken();
+    await fetch(`/api/clinic/appointments/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ status }),
+    });
+  } catch {
+    // Ignore transient errors
+  }
+}
+
+export async function deleteSharedAppointment(firebaseUser: User, id: string): Promise<void> {
+  try {
+    const idToken = await firebaseUser.getIdToken();
+    await fetch(`/api/clinic/appointments/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+  } catch {
+    // Ignore transient errors
   }
 }

@@ -24,12 +24,31 @@ interface AnimaisViewProps {
   animals: Animal[];
   tutors: Tutor[];
   firebaseUser?: User | null;
+  canManageTutors?: boolean;
+  defaultTutorName?: string;
+  ownTutorId?: string;
+  isAdminView?: boolean;
+  currentUserId?: string;
   onAddAnimal: (animal: Omit<Animal, 'id'>) => Promise<void> | void;
   onUpdateAnimal: (animal: Animal) => Promise<void> | void;
   onDeleteAnimal: (id: string) => Promise<void> | void;
 }
 
 const ITEMS_PER_PAGE = 5;
+
+const GENERIC_TUTOR_NAMES = new Set([
+  'sem tutor vinculado',
+  'usuário vetcare',
+  'usuario vetcare',
+  'tutor',
+  'dra. camila nogueira',
+  'membro da equipe vetcare',
+]);
+
+function isGenericTutorName(value?: string): boolean {
+  const clean = (value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  return !clean || GENERIC_TUTOR_NAMES.has(clean);
+}
 
 const EMPTY_FORM: Omit<Animal, 'id'> = {
   nome: '',
@@ -47,6 +66,11 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
   animals,
   tutors,
   firebaseUser,
+  canManageTutors = true,
+  defaultTutorName = '',
+  ownTutorId = '',
+  isAdminView = false,
+  currentUserId,
   onAddAnimal,
   onUpdateAnimal,
   onDeleteAnimal,
@@ -63,9 +87,18 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
   const [page, setPage] = useState(1);
   const [deleteTarget, setDeleteTarget] = useState<Animal | null>(null);
 
+  const canModifyAnimal = (animal: Animal) =>
+    isAdminView || (Boolean(currentUserId) && animal.ownerUid === currentUserId);
+
+  const visibleAnimals = useMemo(() => {
+    if (isAdminView) return animals;
+    if (!currentUserId) return [];
+    return animals.filter((a) => a.ownerUid === currentUserId);
+  }, [animals, isAdminView, currentUserId]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return animals.filter((a) => {
+    return visibleAnimals.filter((a) => {
       const matchesSpecies = speciesFilter === 'Todos' || a.especie === speciesFilter;
       const matchesQuery =
         !q ||
@@ -74,36 +107,51 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
         a.tutorNome.toLowerCase().includes(q);
       return matchesSpecies && matchesQuery;
     });
-  }, [animals, search, speciesFilter]);
+  }, [visibleAnimals, search, speciesFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
   const safePage = Math.min(page, totalPages);
   const paginated = filtered.slice((safePage - 1) * ITEMS_PER_PAGE, safePage * ITEMS_PER_PAGE);
 
+  const effectiveDefaultTutorName = !isGenericTutorName(defaultTutorName)
+    ? defaultTutorName.trim()
+    : '';
+
   const openCreateForm = () => {
     setEditingId(null);
     setForm({
       ...EMPTY_FORM,
-      tutorId: tutors[0]?.id ?? '',
-      tutorNome: tutors[0]?.nome ?? '',
+      tutorId: canManageTutors ? tutors[0]?.id ?? '' : ownTutorId,
+      tutorNome: canManageTutors
+        ? tutors[0]?.nome ?? effectiveDefaultTutorName
+        : effectiveDefaultTutorName,
     });
     setFormError('');
     setMode('form');
   };
 
   const openEditForm = (animal: Animal) => {
+    if (!canModifyAnimal(animal)) return;
     setEditingId(animal.id);
     const matchingTutor = tutors.find((t) => t.id === animal.tutorId);
+    const nonGenericAnimalTutor = !isGenericTutorName(animal.tutorNome) ? animal.tutorNome : '';
     setForm({
       nome: animal.nome,
       especie: animal.especie,
       raca: animal.raca,
-      tutorId: matchingTutor?.id ?? '',
-      tutorNome: matchingTutor?.nome ?? (animal.tutorNome || 'Sem tutor vinculado'),
+      tutorId: canManageTutors
+        ? matchingTutor?.id ?? (nonGenericAnimalTutor ? '__custom__' : '')
+        : ownTutorId || matchingTutor?.id || animal.tutorId || '',
+      tutorNome: canManageTutors
+        ? matchingTutor?.nome ?? (nonGenericAnimalTutor || effectiveDefaultTutorName || 'Sem tutor vinculado')
+        : effectiveDefaultTutorName || matchingTutor?.nome || nonGenericAnimalTutor,
       dataNascimento: animal.dataNascimento,
       pesoKg: animal.pesoKg,
       porte: animal.porte,
       fotoUrl: animal.fotoUrl ?? '',
+      ownerUid: animal.ownerUid,
+      ownerNome: animal.ownerNome,
+      ownerEmail: animal.ownerEmail,
     });
     setFormError('');
     setMode('form');
@@ -162,10 +210,37 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
       return;
     }
 
-    const selectedTutor = tutors.find((t) => t.id === form.tutorId);
-    if (tutors.length > 0 && !selectedTutor) {
-      setFormError('Selecione um tutor responsável válido.');
-      return;
+    let resolvedTutorId = '';
+    let resolvedTutorNome = '';
+
+    if (canManageTutors && tutors.length > 0 && form.tutorId !== '__custom__') {
+      const selectedTutor = tutors.find((t) => t.id === form.tutorId);
+      if (!selectedTutor) {
+        setFormError('Selecione um tutor responsável válido.');
+        return;
+      }
+      resolvedTutorId = selectedTutor.id;
+      resolvedTutorNome = selectedTutor.nome;
+    } else if (!canManageTutors) {
+      const tutorText =
+        effectiveDefaultTutorName ||
+        (!isGenericTutorName(form.tutorNome) ? form.tutorNome : '');
+      const tutorNameRes = validateEntityName(tutorText, 'Tutor Responsável', true, 2, 120);
+      if (!tutorNameRes.valid || isGenericTutorName(tutorNameRes.formatted)) {
+        setFormError('Atualize seu nome completo na aba Configurações antes de cadastrar um animal.');
+        return;
+      }
+      resolvedTutorId = ownTutorId || form.tutorId || '';
+      resolvedTutorNome = tutorNameRes.formatted;
+    } else {
+      const tutorText = form.tutorNome || effectiveDefaultTutorName;
+      const tutorNameRes = validateEntityName(tutorText, 'Tutor Responsável', true, 2, 120);
+      if (!tutorNameRes.valid) {
+        setFormError(tutorNameRes.error ?? 'Informe o nome do tutor responsável.');
+        return;
+      }
+      resolvedTutorId = '';
+      resolvedTutorNome = tutorNameRes.formatted;
     }
 
     const birthRes = validateAnimalBirthDate(form.dataNascimento, false);
@@ -184,8 +259,8 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
       ...form,
       nome: nomeRes.formatted,
       raca: racaRes.formatted || 'SRD',
-      tutorId: selectedTutor?.id ?? '',
-      tutorNome: selectedTutor?.nome || 'Sem tutor vinculado',
+      tutorId: resolvedTutorId,
+      tutorNome: resolvedTutorNome,
       dataNascimento: birthRes.formatted,
       pesoKg: weightRes.formatted,
     };
@@ -328,32 +403,60 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
             </div>
 
             <div>
-              <label htmlFor="ani-tutor" className="block text-sm font-medium text-slate-800 mb-1">
-                Tutor Responsável {tutors.length > 0 && <span className="text-red-600">*</span>}
-              </label>
-              <select
-                id="ani-tutor"
-                value={form.tutorId}
-                onChange={(e) => {
-                  const t = tutors.find((item) => item.id === e.target.value);
-                  setForm((p) => ({
-                    ...p,
-                    tutorId: e.target.value,
-                    tutorNome: t?.nome ?? '',
-                  }));
-                  if (formError) setFormError('');
-                }}
-                className="w-full h-10 px-3 rounded-lg border border-[#2E734B]/55 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#2E734B]"
-              >
-                <option value="">
-                  {tutors.length > 0 ? 'Selecione um tutor' : 'Nenhum tutor cadastrado ainda'}
-                </option>
-                {tutors.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.nome} ({t.cpf})
-                  </option>
-                ))}
-              </select>
+              {canManageTutors && tutors.length > 0 ? (
+                <>
+                  <label htmlFor="ani-tutor" className="block text-sm font-medium text-slate-800 mb-1">
+                    Tutor Responsável <span className="text-red-600">*</span>
+                  </label>
+                  <select
+                    id="ani-tutor"
+                    value={form.tutorId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__custom__') {
+                        setForm((p) => ({ ...p, tutorId: '__custom__' }));
+                      } else {
+                        const t = tutors.find((item) => item.id === val);
+                        setForm((p) => ({
+                          ...p,
+                          tutorId: val,
+                          tutorNome: t?.nome ?? '',
+                        }));
+                      }
+                      if (formError) setFormError('');
+                    }}
+                    className="w-full h-10 px-3 rounded-lg border border-[#2E734B]/55 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#2E734B]"
+                  >
+                    <option value="">Selecione um tutor</option>
+                    {form.tutorId === '__custom__' && form.tutorNome && (
+                      <option value="__custom__">
+                        Informado pelo usuário: {form.tutorNome}
+                      </option>
+                    )}
+                    {tutors.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.nome} ({t.cpf})
+                      </option>
+                    ))}
+                  </select>
+                </>
+              ) : (
+                <>
+                  <label htmlFor="ani-tutor-nome" className="block text-sm font-medium text-slate-800 mb-1">
+                    Tutor Responsável <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    id="ani-tutor-nome"
+                    type="text"
+                    readOnly
+                    value={effectiveDefaultTutorName || form.tutorNome}
+                    className="w-full h-10 px-3.5 rounded-lg border border-[#2E734B]/40 bg-[#F4FAF6] text-slate-900 font-medium text-sm focus:outline-none cursor-default"
+                  />
+                  <p className="text-xs text-[#286142] mt-1">
+                    Você é definido automaticamente como o(a) tutor(a) responsável por este animal.
+                  </p>
+                </>
+              )}
             </div>
 
             <div>
@@ -528,29 +631,39 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
                     {animal.especie} · {animal.raca}
                   </div>
                   <div className="text-xs text-slate-500 mt-1 truncate">
-                    Tutor: {animal.tutorNome}
+                    Tutor:{' '}
+                    {!isAdminView && isGenericTutorName(animal.tutorNome) && effectiveDefaultTutorName
+                      ? effectiveDefaultTutorName
+                      : animal.tutorNome}
                   </div>
+                  {isAdminView && animal.ownerNome && (
+                    <div className="text-[11px] text-[#286142] font-medium mt-0.5 truncate">
+                      Cadastrado por: {animal.ownerNome}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => openEditForm(animal)}
-                  aria-label={`Editar ${animal.nome}`}
-                  className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-700 hover:text-[#2E734B] hover:bg-white transition-colors cursor-pointer"
-                >
-                  <Pencil className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(animal)}
-                  aria-label={`Excluir ${animal.nome}`}
-                  className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-700 hover:text-red-600 hover:bg-white transition-colors cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
+              {canModifyAnimal(animal) && (
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditForm(animal)}
+                    aria-label={`Editar ${animal.nome}`}
+                    className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-700 hover:text-[#2E734B] hover:bg-white transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(animal)}
+                    aria-label={`Excluir ${animal.nome}`}
+                    className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-700 hover:text-red-600 hover:bg-white transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
             </div>
           ))
         )}
@@ -603,24 +716,39 @@ export const AnimaisView: React.FC<AnimaisViewProps> = ({
                   </div>
                   <div className="col-span-2">{animal.especie}</div>
                   <div className="col-span-2 truncate pr-2">{animal.raca}</div>
-                  <div className="col-span-3 truncate pr-2">{animal.tutorNome}</div>
+                  <div className="col-span-3 truncate pr-2">
+                    <div className="truncate">
+                      {!isAdminView && isGenericTutorName(animal.tutorNome) && effectiveDefaultTutorName
+                        ? effectiveDefaultTutorName
+                        : animal.tutorNome}
+                    </div>
+                    {isAdminView && animal.ownerNome && (
+                      <div className="text-[11px] text-[#286142] font-medium truncate">
+                        Usuário: {animal.ownerNome}
+                      </div>
+                    )}
+                  </div>
                   <div className="col-span-2 flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openEditForm(animal)}
-                      aria-label={`Editar ${animal.nome}`}
-                      className="p-2 rounded-lg text-slate-700 hover:text-[#2E734B] hover:bg-white transition-colors cursor-pointer"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(animal)}
-                      aria-label={`Excluir ${animal.nome}`}
-                      className="p-2 rounded-lg text-slate-700 hover:text-red-600 hover:bg-white transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {canModifyAnimal(animal) && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditForm(animal)}
+                          aria-label={`Editar ${animal.nome}`}
+                          className="p-2 rounded-lg text-slate-700 hover:text-[#2E734B] hover:bg-white transition-colors cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(animal)}
+                          aria-label={`Excluir ${animal.nome}`}
+                          className="p-2 rounded-lg text-slate-700 hover:text-red-600 hover:bg-white transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               ))

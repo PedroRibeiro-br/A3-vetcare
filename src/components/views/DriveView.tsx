@@ -39,6 +39,7 @@ import {
   uploadFileToDrive,
 } from '../../services/googleDriveAuth';
 import {
+  AdminUsername,
   Animal,
   Appointment,
   FileCategory,
@@ -51,6 +52,7 @@ import { GoogleSignInButton } from '../GoogleSignInButton';
 interface DriveViewProps {
   firebaseUser: User | null;
   isSuperAdmin?: boolean;
+  adminUsername?: AdminUsername;
   cloudFiles: UserFileRecord[];
   animals: Animal[];
   tutors: Tutor[];
@@ -132,6 +134,7 @@ function FileIcon({ mime }: { mime: string }) {
 export const DriveView: React.FC<DriveViewProps> = ({
   firebaseUser,
   isSuperAdmin = false,
+  adminUsername = 'admin',
   cloudFiles,
   animals,
   tutors,
@@ -554,7 +557,7 @@ export const DriveView: React.FC<DriveViewProps> = ({
                 </p>
                 {isSuperAdmin && (
                   <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2.5">
-                    Você está conectado como administrador local (<strong>admin</strong>). A aba
+                    Você está conectado como administrador local (<strong>{adminUsername}</strong>). A aba
                     &ldquo;Meus Arquivos&rdquo; do Firebase Storage pertence a usuários individuais
                     autenticados no Firebase; utilize a aba <strong>Google Drive</strong> ao lado para
                     enviar backups e documentos desta clínica.

@@ -513,6 +513,7 @@ export function subscribeAnimals(uid: string, onData: (animals: Animal[]) => voi
           pesoKg: String(d.pesoKg ?? ''),
           porte: VALID_PORTES.includes(d.porte) ? d.porte : 'Médio',
           fotoUrl: d.fotoUrl ? String(d.fotoUrl) : undefined,
+          ownerUid: String(d.ownerId ?? uid),
         };
       });
       onData(items);
@@ -521,8 +522,12 @@ export function subscribeAnimals(uid: string, onData: (animals: Animal[]) => voi
   );
 }
 
-export async function createAnimalRecord(uid: string, animal: Omit<Animal, 'id'>): Promise<void> {
-  const id = generateSafeId('ani');
+export async function createAnimalRecord(
+  uid: string,
+  animal: Omit<Animal, 'id'>,
+  explicitId?: string
+): Promise<string> {
+  const id = explicitId || generateSafeId('ani');
   const path = `users/${uid}/animals/${id}`;
   try {
     await setDoc(doc(db, 'users', uid, 'animals', id), {
@@ -539,6 +544,7 @@ export async function createAnimalRecord(uid: string, animal: Omit<Animal, 'id'>
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -660,6 +666,83 @@ export async function updateTutorRecord(uid: string, tutor: Tutor): Promise<void
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export function getClientTutorId(uid: string): string {
+  return `tut-user-${uid}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+}
+
+export async function upsertOwnTutorRecord(uid: string, account: UserAccount): Promise<Tutor> {
+  const tutorId = getClientTutorId(uid);
+  const path = `users/${uid}/tutors/${tutorId}`;
+  const cleanName = clampStr(account.nome, 120, 'Tutor');
+  const cleanCpf = clampStr(account.cpf, 20, '000.000.000-00');
+  const cleanTelefone = clampStr(account.telefone, 30);
+  const cleanNascimento = clampStr(account.dataNascimento, 20);
+  const cleanEndereco = clampStr(account.endereco, 160);
+  const cleanBairro = clampStr(account.bairro, 100);
+  const cleanNumero = clampStr(account.numero, 20);
+  const cleanComplemento = clampStr(account.complemento, 120);
+
+  try {
+    const tutorRef = doc(db, 'users', uid, 'tutors', tutorId);
+    const snap = await getDoc(tutorRef);
+    if (!snap.exists()) {
+      await setDoc(tutorRef, {
+        ownerId: uid,
+        nome: cleanName,
+        cpf: cleanCpf,
+        telefone: cleanTelefone,
+        dataNascimento: cleanNascimento,
+        endereco: cleanEndereco,
+        bairro: cleanBairro,
+        numero: cleanNumero,
+        complemento: cleanComplemento,
+        fotoUrl: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const cur = snap.data();
+      const needsUpdate =
+        String(cur.nome ?? '') !== cleanName ||
+        String(cur.cpf ?? '') !== cleanCpf ||
+        String(cur.telefone ?? '') !== cleanTelefone ||
+        String(cur.dataNascimento ?? '') !== cleanNascimento ||
+        String(cur.endereco ?? '') !== cleanEndereco ||
+        String(cur.bairro ?? '') !== cleanBairro ||
+        String(cur.numero ?? '') !== cleanNumero ||
+        String(cur.complemento ?? '') !== cleanComplemento;
+
+      if (needsUpdate) {
+        await updateDoc(tutorRef, {
+          nome: cleanName,
+          cpf: cleanCpf,
+          telefone: cleanTelefone,
+          dataNascimento: cleanNascimento,
+          endereco: cleanEndereco,
+          bairro: cleanBairro,
+          numero: cleanNumero,
+          complemento: cleanComplemento,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    return {
+      id: tutorId,
+      nome: cleanName,
+      cpf: cleanCpf,
+      telefone: cleanTelefone,
+      dataNascimento: cleanNascimento,
+      endereco: cleanEndereco,
+      bairro: cleanBairro,
+      numero: cleanNumero,
+      complemento: cleanComplemento,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -799,6 +882,7 @@ export function subscribeAppointments(
           veterinario: String(d.veterinario ?? ''),
           status: VALID_STATUSES.includes(d.status) ? d.status : 'Agendada',
           observacoes: d.observacoes ? String(d.observacoes) : undefined,
+          ownerUid: String(d.ownerId ?? uid),
         };
       });
       onData(items);
@@ -809,9 +893,10 @@ export function subscribeAppointments(
 
 export async function createAppointmentRecord(
   uid: string,
-  item: Omit<Appointment, 'id'>
-): Promise<void> {
-  const id = generateSafeId('con');
+  item: Omit<Appointment, 'id'>,
+  explicitId?: string
+): Promise<string> {
+  const id = explicitId || generateSafeId('con');
   const path = `users/${uid}/appointments/${id}`;
   try {
     await setDoc(doc(db, 'users', uid, 'appointments', id), {
@@ -828,8 +913,29 @@ export async function createAppointmentRecord(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateAppointmentRecord(uid: string, item: Appointment): Promise<void> {
+  const path = `users/${uid}/appointments/${item.id}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'appointments', item.id), {
+      horario: clampStr(item.horario, 10, '09:00'),
+      data: clampStr(item.data, 20, new Date().toISOString().slice(0, 10)),
+      animalId: clampStr(item.animalId, 128, 'sem-id'),
+      animalNome: clampStr(item.animalNome, 100, 'Paciente'),
+      tutorNome: clampStr(item.tutorNome, 120),
+      tipo: clampStr(item.tipo, 80, 'Consulta'),
+      veterinario: clampStr(item.veterinario, 120, 'Equipe VetCare'),
+      status: VALID_STATUSES.includes(item.status) ? item.status : 'Agendada',
+      observacoes: clampStr(item.observacoes, 500),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -1044,28 +1150,25 @@ export async function seedInitialWorkspaceIfEmpty(uid: string): Promise<void> {
   }
 
   const task = (async () => {
-    const checkPath = `users/${uid}/animals`;
+    const checkPath = `users/${uid}/notifications`;
     try {
-      const [animalsSnap, tutorsSnap, stockSnap, apptsSnap, notifSnap] = await Promise.all([
-        getDocs(query(collection(db, 'users', uid, 'animals'), where('ownerId', '==', uid))),
-        getDocs(query(collection(db, 'users', uid, 'tutors'), where('ownerId', '==', uid))),
-        getDocs(query(collection(db, 'users', uid, 'stock'), where('ownerId', '==', uid))),
-        getDocs(query(collection(db, 'users', uid, 'appointments'), where('ownerId', '==', uid))),
-        getDocs(query(collection(db, 'users', uid, 'notifications'), where('ownerId', '==', uid))),
-      ]);
+      const notifSnap = await getDocs(
+        query(collection(db, 'users', uid, 'notifications'), where('ownerId', '==', uid))
+      );
 
-      if (
-        !animalsSnap.empty ||
-        !tutorsSnap.empty ||
-        !stockSnap.empty ||
-        !apptsSnap.empty ||
-        !notifSnap.empty
-      ) {
-        markWorkspaceSeeded(uid, true);
-        return;
+      if (notifSnap.empty) {
+        await setDoc(doc(db, 'users', uid, 'notifications', 'not-welcome'), {
+          ownerId: uid,
+          titulo: 'Bem-vindo(a) ao VetCare',
+          descricao: 'Cadastre seus animais e acompanhe suas consultas diretamente no painel.',
+          horario: 'Agora',
+          lida: false,
+          targetTab: 'consultas',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       }
 
-      await writeDefaultDatasetBatch(uid);
       markWorkspaceSeeded(uid, true);
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, checkPath);

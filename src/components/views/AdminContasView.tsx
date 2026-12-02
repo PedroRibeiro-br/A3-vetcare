@@ -78,6 +78,10 @@ export const AdminContasView: React.FC<AdminContasViewProps> = ({
 
   useEffect(() => {
     void loadAccounts();
+    const intervalId = window.setInterval(() => {
+      void loadAccounts();
+    }, 10000);
+    return () => window.clearInterval(intervalId);
   }, [loadAccounts]);
 
   const filteredAccounts = useMemo(() => {
@@ -247,29 +251,54 @@ export const AdminContasView: React.FC<AdminContasViewProps> = ({
         </div>
       )}
 
-      {/* Pinned Super-User Row */}
-      <div className="rounded-2xl border border-[#347B55]/40 bg-[#F6FAF7] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-10 h-10 rounded-full bg-[#347B55] text-white flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-display font-bold text-slate-900">{adminSession.nome}</span>
-              <span className="font-mono text-xs px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
-                login: admin
-              </span>
+      {/* Pinned Protected Admin Accounts */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <div className="rounded-2xl border border-[#347B55]/40 bg-[#F6FAF7] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-full bg-[#347B55] text-white flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" />
             </div>
-            <p className="text-xs text-slate-600 mt-0.5">
-              Conta Super Usuário protegida · Demais usuários recebem apenas perfil padrão sem
-              acesso administrativo.
-            </p>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-display font-bold text-slate-900">{adminSession.nome}</span>
+                <span className="font-mono text-xs px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
+                  login: admin
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Super Usuário exclusivo · Acesso completo ao sistema e gestão de contas.
+              </p>
+            </div>
           </div>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#EBF5EF] border border-[#58A477] text-xs font-semibold text-[#235A3A] self-start sm:self-center shrink-0">
+            <Lock className="w-3.5 h-3.5" />
+            Protegida
+          </span>
         </div>
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#EBF5EF] border border-[#58A477] text-xs font-semibold text-[#235A3A] self-start sm:self-center shrink-0">
-          <Lock className="w-3.5 h-3.5" />
-          Protegida
-        </span>
+
+        <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-full bg-[#2E734B]/15 text-[#2E734B] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-display font-bold text-slate-900">
+                  Admin da Clínica
+                </span>
+                <span className="font-mono text-xs px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-slate-700">
+                  login: vetcareadm
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Acessa todos os módulos da clínica (animais, tutores, estoque, consultas, relatórios), sem acesso a esta tela de Contas.
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 self-start sm:self-center shrink-0">
+            Clínica
+          </span>
+        </div>
       </div>
 
       {/* Filters & Search */}
@@ -344,9 +373,15 @@ export const AdminContasView: React.FC<AdminContasViewProps> = ({
                     <div className="text-[11px] text-slate-400 truncate">{acc.cargo}</div>
                   </div>
                   {acc.status === 'active' ? (
-                    <span className="inline-flex px-2.5 py-0.5 rounded-md bg-[#EBF5EF] text-[#286142] text-xs font-semibold shrink-0">
-                      Ativo
-                    </span>
+                    acc.emailVerified === false ? (
+                      <span className="inline-flex px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-800 text-xs font-semibold shrink-0">
+                        Aguardando e-mail
+                      </span>
+                    ) : (
+                      <span className="inline-flex px-2.5 py-0.5 rounded-md bg-[#EBF5EF] text-[#286142] text-xs font-semibold shrink-0">
+                        Ativo
+                      </span>
+                    )
                   ) : (
                     <span className="inline-flex px-2.5 py-0.5 rounded-md bg-red-50 text-red-700 text-xs font-semibold shrink-0">
                       Bloqueado
@@ -460,9 +495,15 @@ export const AdminContasView: React.FC<AdminContasViewProps> = ({
 
                     <div className="col-span-1 flex justify-center">
                       {acc.status === 'active' ? (
-                        <span className="inline-flex px-2.5 py-0.5 rounded-md bg-[#EBF5EF] text-[#286142] text-xs font-semibold">
-                          Ativo
-                        </span>
+                        acc.emailVerified === false ? (
+                          <span className="inline-flex px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-800 text-[11px] font-semibold text-center">
+                            Pendente
+                          </span>
+                        ) : (
+                          <span className="inline-flex px-2.5 py-0.5 rounded-md bg-[#EBF5EF] text-[#286142] text-xs font-semibold">
+                            Ativo
+                          </span>
+                        )
                       ) : (
                         <span className="inline-flex px-2.5 py-0.5 rounded-md bg-red-50 text-red-700 text-xs font-semibold">
                           Bloqueado

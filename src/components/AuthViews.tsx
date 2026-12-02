@@ -16,7 +16,7 @@ import {
 } from '../services/firebaseAuthService';
 import { getUserProfile } from '../services/firestoreService';
 import { signInWithGoogleAccount } from '../services/googleDriveAuth';
-import { AdminSessionInfo, AdminSetupStatus, UserAccount } from '../types';
+import { AdminSessionInfo, AdminSetupStatus, AdminUsername, UserAccount } from '../types';
 import {
   formatCpfOrDoc,
   formatHouseNumber,
@@ -96,15 +96,22 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [adminStatus, setAdminStatus] = useState<AdminSetupStatus | null>(null);
   const [needsAdminSetup, setNeedsAdminSetup] = useState(false);
 
-  const isAdminLoginInput = login.trim().toLowerCase() === 'admin';
+  const normalizedLogin = login.trim().toLowerCase();
+  const adminLoginMatch: AdminUsername | null =
+    normalizedLogin === 'admin'
+      ? 'admin'
+      : normalizedLogin === 'vetcareadm'
+      ? 'vetcareadm'
+      : null;
+  const isAdminLoginInput = adminLoginMatch !== null;
 
   useEffect(() => {
-    if (!isAdminLoginInput) {
+    if (!adminLoginMatch) {
       setNeedsAdminSetup(false);
       return;
     }
     let active = true;
-    void fetchAdminStatus()
+    void fetchAdminStatus(adminLoginMatch)
       .then((status) => {
         if (!active) return;
         setAdminStatus(status);
@@ -116,7 +123,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     return () => {
       active = false;
     };
-  }, [isAdminLoginInput]);
+  }, [adminLoginMatch]);
 
   const handleGoogleSignIn = async () => {
     setIsGoogleLoading(true);
@@ -133,10 +140,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   const handlePasswordReset = async () => {
-    if (isAdminLoginInput) {
-      setError('A senha do administrador é gerenciada no servidor pela equipe responsável.');
-      return;
-    }
     setError('');
     setResetMessage('');
     setIsResettingPass(true);
@@ -161,7 +164,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setError('');
     setResetMessage('');
 
-    if (isAdminLoginInput) {
+    if (adminLoginMatch) {
       if (!senha.trim()) {
         setError('Informe a senha do administrador.');
         return;
@@ -169,7 +172,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
       setIsSubmitting(true);
       try {
-        const latestStatus = adminStatus ?? (await fetchAdminStatus());
+        const latestStatus =
+          adminStatus?.adminLogin === adminLoginMatch
+            ? adminStatus
+            : await fetchAdminStatus(adminLoginMatch);
         setAdminStatus(latestStatus);
 
         if (!latestStatus.configured) {
@@ -188,12 +194,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
             setIsSubmitting(false);
             return;
           }
-          const session = await bootstrapAdminAccount(senha, confirmAdminSenha);
+          const session = await bootstrapAdminAccount(adminLoginMatch, senha, confirmAdminSenha);
           await onAdminAuthSuccess(session);
           return;
         }
 
-        const session = await loginAdminAccount('admin', senha);
+        const session = await loginAdminAccount(adminLoginMatch, senha);
         await onAdminAuthSuccess(session);
       } catch (err: unknown) {
         const code =
@@ -202,7 +208,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             : '';
         if (code === 'ADMIN_SETUP_REQUIRED') {
           setNeedsAdminSetup(true);
-          setError('Defina e confirme a senha inicial da conta admin abaixo para concluir.');
+          setError(`Defina e confirme a senha inicial da conta "${adminLoginMatch}" abaixo.`);
         } else {
           setError(
             err instanceof Error ? err.message : 'Login ou senha de administrador incorretos.'
@@ -289,11 +295,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 htmlFor="login-input"
                 className="block font-display text-xl font-bold text-slate-900 mb-2"
               >
-                E-mail ou Login:
+                E-mail:
               </label>
               <input
                 id="login-input"
-                type="text"
+                type="email"
                 inputMode="email"
                 maxLength={160}
                 autoComplete="username"
@@ -302,28 +308,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   setLogin(e.target.value);
                   if (error) setError('');
                 }}
-                placeholder="seu.email@clinica.com.br ou admin"
+                placeholder="seu.email@clinica.com.br"
                 className="w-full h-11 px-4 rounded-xl border border-slate-800 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#347B55] focus:ring-2 focus:ring-[#347B55]/20 transition-colors"
               />
             </div>
-
-            {isAdminLoginInput && (
-              <div className="rounded-xl border border-[#347B55]/40 bg-[#F6FAF7] px-4 py-3 text-xs text-[#235A3A] space-y-1">
-                <div className="font-semibold">Acesso Administrativo (Super Usuário)</div>
-                <p>
-                  {needsAdminSetup
-                    ? 'Primeiro acesso detectado: defina e confirme a senha da conta "admin" abaixo para ativar o painel administrativo.'
-                    : 'Entre com a senha do administrador para gerenciar as contas cadastradas.'}
-                </p>
-              </div>
-            )}
 
             <div className="text-center">
               <label
                 htmlFor="senha-input"
                 className="block font-display text-xl font-bold text-slate-900 mb-2"
               >
-                {needsAdminSetup ? 'Definir Senha Admin:' : 'Senha:'}
+                Senha:
               </label>
               <div className="relative">
                 <input
@@ -347,18 +342,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-              {!isAdminLoginInput && (
-                <div className="mt-1.5 flex justify-end">
-                  <button
-                    type="button"
-                    disabled={isResettingPass}
-                    onClick={handlePasswordReset}
-                    className="text-xs font-medium text-slate-500 hover:text-[#347B55] hover:underline cursor-pointer disabled:opacity-60"
-                  >
-                    {isResettingPass ? 'Enviando...' : 'Esqueci minha senha'}
-                  </button>
-                </div>
-              )}
+              <div className="mt-1.5 flex justify-end">
+                <button
+                  type="button"
+                  disabled={isResettingPass}
+                  onClick={handlePasswordReset}
+                  className="text-xs font-medium text-slate-500 hover:text-[#347B55] hover:underline cursor-pointer disabled:opacity-60"
+                >
+                  {isResettingPass ? 'Enviando...' : 'Esqueci minha senha'}
+                </button>
+              </div>
             </div>
 
             {isAdminLoginInput && needsAdminSetup && (
@@ -424,7 +417,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
               </button>
             </div>
 
-            {!isAdminLoginInput && (
               <div className="pt-3 space-y-2.5">
                 <div className="flex items-center gap-3 text-xs text-slate-400">
                   <span className="h-px flex-1 bg-slate-200" />
@@ -439,12 +431,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   />
                 </div>
               </div>
-            )}
           </form>
         </div>
 
         <p className="text-center text-xs text-slate-400">
-          VetCare Clínica Veterinária · Autenticação vinculada ao Firebase e Painel Admin
+          VetCare Clínica Veterinária · Autenticação vinculada ao Firebase
         </p>
       </div>
     </div>

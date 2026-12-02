@@ -25,11 +25,18 @@ import {
 import {
   AdminWorkspacePayload,
   checkUserAccessInServerDirectory,
+  ClinicSyncResponse,
+  deleteSharedAnimal,
+  deleteSharedAppointment,
   fetchAdminWorkspace,
   logoutAdminAccount,
   registerUserInServerDirectory,
-  resetAdminWorkspace,
   saveAdminWorkspace,
+  syncClinicRecords,
+  updateSharedAppointment,
+  updateSharedAppointmentStatus,
+  upsertSharedAnimal,
+  upsertSharedAppointment,
 } from './services/adminApiService';
 import { auth } from './services/firebase';
 import {
@@ -51,7 +58,6 @@ import {
   getUserProfileWithMeta,
   markAllNotificationsReadRecord,
   markNotificationReadRecord,
-  resetUserWorkspaceToDefaults,
   seedInitialWorkspaceIfEmpty,
   subscribeAnimals,
   subscribeAppointments,
@@ -60,10 +66,13 @@ import {
   subscribeTutors,
   subscribeUserFiles,
   updateAnimalRecord,
+  updateAppointmentRecord,
   updateAppointmentStatusRecord,
   updateStockRecord,
   updateTutorRecord,
   updateUserProfile,
+  getClientTutorId,
+  upsertOwnTutorRecord,
 } from './services/firestoreService';
 import { signInWithGoogleAccount, signOutGoogleDrive } from './services/googleDriveAuth';
 import {
@@ -87,6 +96,34 @@ import {
   validateNomeCompleto,
   validatePhoneBr11,
 } from './utils/validation';
+
+const CLIENT_EXCLUDED_ANIMAL_IDS = new Set(['ani-1', 'ani-2']);
+const CLIENT_EXCLUDED_APPOINTMENT_IDS = new Set(['con-1']);
+const GENERIC_CLINIC_NAMES = new Set([
+  'sem tutor vinculado',
+  'usuário vetcare',
+  'usuario vetcare',
+  'tutor',
+  'dra. camila nogueira',
+  'membro da equipe vetcare',
+]);
+
+function isGenericClinicName(value?: string | null): boolean {
+  const clean = (value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  return !clean || GENERIC_CLINIC_NAMES.has(clean);
+}
+
+function resolveRegularUserNome(profile?: UserAccount | null, fbUser?: User | null): string {
+  if (profile?.nome && !isGenericClinicName(profile.nome)) {
+    return profile.nome.trim();
+  }
+  if (fbUser?.displayName && !isGenericClinicName(fbUser.displayName)) {
+    return fbUser.displayName.trim();
+  }
+  const email = fbUser?.email || profile?.login || '';
+  const prefix = email.split('@')[0]?.trim();
+  return prefix || 'Cliente VetCare';
+}
 
 function isProfileComplete(profile: UserAccount | null): profile is UserAccount {
   if (!profile) return false;
@@ -135,8 +172,51 @@ export default function App() {
   >(new Map());
 
   const isSuperAdmin = Boolean(adminSession && adminSession.role === 'superadmin');
+  const isClinicAdmin = Boolean(adminSession && adminSession.role === 'clinic_admin');
+  const isAnyAdmin = isSuperAdmin || isClinicAdmin;
+  const currentRole = isSuperAdmin ? 'superadmin' : isClinicAdmin ? 'clinic_admin' : 'user';
+
+  const getAllowedTabsForRole = (role: 'superadmin' | 'clinic_admin' | 'user'): DashboardTab[] => {
+    if (role === 'superadmin') {
+      return [
+        'admin-contas',
+        'inicio',
+        'animais',
+        'tutores',
+        'estoque',
+        'consultas',
+        'relatorios',
+        'drive',
+        'configuracoes',
+      ];
+    }
+    if (role === 'clinic_admin') {
+      return [
+        'inicio',
+        'animais',
+        'tutores',
+        'estoque',
+        'consultas',
+        'relatorios',
+        'drive',
+        'configuracoes',
+      ];
+    }
+    return ['inicio', 'animais', 'consultas', 'configuracoes'];
+  };
+
+  const clampTabForRole = (
+    tab: DashboardTab,
+    role: 'superadmin' | 'clinic_admin' | 'user'
+  ): DashboardTab => {
+    const allowed = getAllowedTabsForRole(role);
+    return allowed.includes(tab) ? tab : 'inicio';
+  };
 
   const [user, setUser] = useState<UserAccount>(DEFAULT_USER);
+  const userRef = useRef<UserAccount>(DEFAULT_USER);
+  userRef.current = user;
+
   const [animals, setAnimals] = useState<Animal[]>([]);
   const [tutors, setTutors] = useState<Tutor[]>([]);
   const [stock, setStock] = useState<StockItem[]>([]);
@@ -146,6 +226,12 @@ export default function App() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [cloudFiles, setCloudFiles] = useState<UserFileRecord[]>([]);
   const [notifications, setNotifications] = useState<ClinicNotification[]>([]);
+
+  const firestoreAnimalsRef = useRef<Animal[]>([]);
+  const firestoreAppointmentsRef = useRef<Appointment[]>([]);
+  const latestClinicSyncRef = useRef<ClinicSyncResponse | null>(null);
+  const adminWorkspaceUpdatedAtRef = useRef<string | undefined>(undefined);
+  const adminSaveInFlightRef = useRef<number>(0);
 
   const adminWorkspaceRef = useRef<Omit<AdminWorkspacePayload, 'updatedAt'>>({
     profile: DEFAULT_USER,
@@ -161,10 +247,11 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!isSuperAdmin && activeTab === 'admin-contas') {
+    const allowed = getAllowedTabsForRole(currentRole);
+    if (!allowed.includes(activeTab)) {
       setActiveTab('inicio');
     }
-  }, [isSuperAdmin, activeTab]);
+  }, [currentRole, activeTab]);
 
   // Listen to Firebase Auth state
   useEffect(() => {
@@ -232,6 +319,11 @@ export default function App() {
             nome: profile.nome,
             cpf: profile.cpf,
             telefone: profile.telefone,
+            dataNascimento: profile.dataNascimento,
+            endereco: profile.endereco,
+            bairro: profile.bairro,
+            numero: profile.numero,
+            complemento: profile.complemento,
             cargo: profile.cargo,
             createdAtIso,
             updatedAtIso,
@@ -253,6 +345,11 @@ export default function App() {
       }
 
       await seedInitialWorkspaceIfEmpty(fbUser.uid);
+      try {
+        await upsertOwnTutorRecord(fbUser.uid, profile);
+      } catch {
+        // Best-effort auto-registration of client as Tutor in Firestore
+      }
       return { status: 'ok' as const, profile };
     })();
 
@@ -266,15 +363,137 @@ export default function App() {
     return task;
   };
 
-  // Attach Firestore listeners whenever verified Firebase user session is ready
+  const applyMergedRegularRecords = (
+    rawFirestoreAnimals: Animal[],
+    rawFirestoreAppts: Appointment[],
+    syncRes: ClinicSyncResponse | null,
+    currentUid?: string
+  ) => {
+    const deletedAniSet = new Set(syncRes?.deletedAnimalIds ?? []);
+    const deletedApptSet = new Set(syncRes?.deletedAppointmentIds ?? []);
+    const belongsToClient = (ownerUid?: string) =>
+      Boolean(currentUid) && ownerUid === currentUid;
+    const fallbackClientNome = resolveRegularUserNome(userRef.current, auth.currentUser);
+    const fallbackTutorId = currentUid ? getClientTutorId(currentUid) : '';
+
+    const normalizeAnimal = (animal: Animal): Animal => ({
+      ...animal,
+      ownerUid: currentUid ? animal.ownerUid || currentUid : animal.ownerUid,
+      ownerNome: !isGenericClinicName(animal.ownerNome) ? animal.ownerNome : fallbackClientNome,
+      tutorId: animal.tutorId || fallbackTutorId,
+      tutorNome: !isGenericClinicName(animal.tutorNome) ? animal.tutorNome : fallbackClientNome,
+    });
+
+    const normalizeAppt = (appt: Appointment): Appointment => ({
+      ...appt,
+      ownerUid: currentUid ? appt.ownerUid || currentUid : appt.ownerUid,
+      ownerNome: !isGenericClinicName(appt.ownerNome) ? appt.ownerNome : fallbackClientNome,
+      tutorNome: !isGenericClinicName(appt.tutorNome) ? appt.tutorNome : fallbackClientNome,
+    });
+
+    const aniMap = new Map<string, Animal>();
+    for (const srv of syncRes?.animals ?? []) {
+      if (CLIENT_EXCLUDED_ANIMAL_IDS.has(srv.id) || !belongsToClient(srv.ownerUid)) continue;
+      aniMap.set(srv.id, normalizeAnimal(srv));
+    }
+    for (const fsAni of rawFirestoreAnimals) {
+      if (
+        CLIENT_EXCLUDED_ANIMAL_IDS.has(fsAni.id) ||
+        deletedAniSet.has(fsAni.id) ||
+        !belongsToClient(fsAni.ownerUid)
+      ) {
+        continue;
+      }
+      if (!aniMap.has(fsAni.id)) {
+        aniMap.set(fsAni.id, normalizeAnimal(fsAni));
+      }
+    }
+    setAnimals(Array.from(aniMap.values()));
+
+    const apptMap = new Map<string, Appointment>();
+    for (const srv of syncRes?.appointments ?? []) {
+      if (CLIENT_EXCLUDED_APPOINTMENT_IDS.has(srv.id) || !belongsToClient(srv.ownerUid)) continue;
+      apptMap.set(srv.id, normalizeAppt(srv));
+    }
+    for (const fsAppt of rawFirestoreAppts) {
+      if (
+        CLIENT_EXCLUDED_APPOINTMENT_IDS.has(fsAppt.id) ||
+        deletedApptSet.has(fsAppt.id) ||
+        !belongsToClient(fsAppt.ownerUid)
+      ) {
+        continue;
+      }
+      if (!apptMap.has(fsAppt.id)) {
+        apptMap.set(fsAppt.id, normalizeAppt(fsAppt));
+      }
+    }
+    setAppointments(Array.from(apptMap.values()));
+  };
+
+  // Attach Firestore listeners & clinic sync whenever verified Firebase user session is ready
   useEffect(() => {
-    if (isSuperAdmin || !authReady || !firebaseUser || !firebaseUser.emailVerified) {
+    if (isAnyAdmin || !authReady || !firebaseUser || !firebaseUser.emailVerified) {
       setProfileLoading(false);
       return;
     }
 
     let active = true;
     const unsubs: Array<() => void> = [];
+    let pollTimer: number | null = null;
+    let onFocusHandler: (() => void) | null = null;
+
+    const runSyncWithServer = async (fbUser: User, ownerNome: string) => {
+      const clientNome = !isGenericClinicName(ownerNome)
+        ? ownerNome.trim()
+        : resolveRegularUserNome(userRef.current, fbUser);
+      const clientTutorId = getClientTutorId(fbUser.uid);
+      const ownedAnimals = firestoreAnimalsRef.current
+        .filter(
+          (a) => !CLIENT_EXCLUDED_ANIMAL_IDS.has(a.id) && (!a.ownerUid || a.ownerUid === fbUser.uid)
+        )
+        .map((a) => ({
+          ...a,
+          tutorId: a.tutorId || clientTutorId,
+          tutorNome: !isGenericClinicName(a.tutorNome) ? a.tutorNome : clientNome,
+        }));
+      const ownedAppointments = firestoreAppointmentsRef.current
+        .filter(
+          (c) =>
+            !CLIENT_EXCLUDED_APPOINTMENT_IDS.has(c.id) && (!c.ownerUid || c.ownerUid === fbUser.uid)
+        )
+        .map((c) => ({
+          ...c,
+          tutorNome: !isGenericClinicName(c.tutorNome) ? c.tutorNome : clientNome,
+        }));
+      const syncRes = await syncClinicRecords(fbUser, {
+        animals: ownedAnimals,
+        appointments: ownedAppointments,
+        ownerNome: clientNome,
+        ownerProfile: !isGenericClinicName(userRef.current.nome)
+          ? userRef.current
+          : { ...userRef.current, nome: clientNome },
+      });
+      if (!active || !syncRes) return;
+      latestClinicSyncRef.current = syncRes;
+      applyMergedRegularRecords(
+        firestoreAnimalsRef.current,
+        firestoreAppointmentsRef.current,
+        syncRes,
+        fbUser.uid
+      );
+
+      // Clean up Firestore docs explicitly deleted by admin/vetcareadm
+      for (const delAniId of syncRes.deletedAnimalIds) {
+        if (firestoreAnimalsRef.current.some((a) => a.id === delAniId)) {
+          void deleteAnimalRecord(fbUser.uid, delAniId).catch(() => undefined);
+        }
+      }
+      for (const delApptId of syncRes.deletedAppointmentIds) {
+        if (firestoreAppointmentsRef.current.some((c) => c.id === delApptId)) {
+          void deleteAppointmentRecord(fbUser.uid, delApptId).catch(() => undefined);
+        }
+      }
+    };
 
     const attachWorkspace = async () => {
       setProfileLoading(true);
@@ -313,16 +532,47 @@ export default function App() {
         setHasCompletedProfile(true);
         setUser(result.profile);
 
-        unsubs.push(subscribeAnimals(firebaseUser.uid, (data) => active && setAnimals(data)));
+        unsubs.push(
+          subscribeAnimals(firebaseUser.uid, (data) => {
+            if (!active) return;
+            firestoreAnimalsRef.current = data;
+            applyMergedRegularRecords(
+              data,
+              firestoreAppointmentsRef.current,
+              latestClinicSyncRef.current,
+              firebaseUser.uid
+            );
+            void runSyncWithServer(firebaseUser, result.profile.nome);
+          })
+        );
         unsubs.push(subscribeTutors(firebaseUser.uid, (data) => active && setTutors(data)));
         unsubs.push(subscribeStock(firebaseUser.uid, (data) => active && setStock(data)));
         unsubs.push(
-          subscribeAppointments(firebaseUser.uid, (data) => active && setAppointments(data))
+          subscribeAppointments(firebaseUser.uid, (data) => {
+            if (!active) return;
+            firestoreAppointmentsRef.current = data;
+            applyMergedRegularRecords(
+              firestoreAnimalsRef.current,
+              data,
+              latestClinicSyncRef.current,
+              firebaseUser.uid
+            );
+            void runSyncWithServer(firebaseUser, result.profile.nome);
+          })
         );
         unsubs.push(subscribeUserFiles(firebaseUser.uid, (data) => active && setCloudFiles(data)));
         unsubs.push(
           subscribeNotifications(firebaseUser.uid, (data) => active && setNotifications(data))
         );
+
+        void runSyncWithServer(firebaseUser, result.profile.nome);
+        pollTimer = window.setInterval(() => {
+          void runSyncWithServer(firebaseUser, userRef.current.nome);
+        }, 6000);
+        onFocusHandler = () => {
+          void runSyncWithServer(firebaseUser, userRef.current.nome);
+        };
+        window.addEventListener('focus', onFocusHandler);
       } catch (err) {
         if (active) {
           setFatalError(err instanceof Error ? err : new Error(String(err)));
@@ -338,9 +588,56 @@ export default function App() {
 
     return () => {
       active = false;
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (onFocusHandler) window.removeEventListener('focus', onFocusHandler);
       unsubs.forEach((unsub) => unsub());
     };
-  }, [authReady, firebaseUser, firebaseUser?.emailVerified, isSuperAdmin, workspaceTrigger]);
+  }, [authReady, firebaseUser, firebaseUser?.emailVerified, isAnyAdmin, workspaceTrigger]);
+
+  // Live refresh for admin and vetcareadm sessions so new user registrations & user animals/consultas appear immediately
+  useEffect(() => {
+    if (!isAnyAdmin || !adminSession || route !== 'app') return;
+    let active = true;
+    const pollAdminWorkspace = async () => {
+      if (adminSaveInFlightRef.current > 0) return;
+      try {
+        const ws = await fetchAdminWorkspace(adminSession.token);
+        if (!active || adminSaveInFlightRef.current > 0) return;
+        if (ws.updatedAt && ws.updatedAt === adminWorkspaceUpdatedAtRef.current) return;
+        adminWorkspaceUpdatedAtRef.current = ws.updatedAt;
+        applyAdminWorkspaceState({
+          profile: {
+            ...ws.profile,
+            id: adminSession.username,
+            login: adminSession.username,
+            nome: ws.profile?.nome || adminSession.nome,
+            cargo: ws.profile?.cargo || adminSession.cargo,
+          },
+          animals: ws.animals ?? [],
+          tutors: ws.tutors ?? [],
+          stock: ws.stock ?? [],
+          appointments: ws.appointments ?? [],
+          notifications: ws.notifications ?? [],
+        });
+      } catch {
+        // Ignore transient poll errors
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void pollAdminWorkspace();
+    }, 5000);
+    const onFocus = () => {
+      void pollAdminWorkspace();
+    };
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [isAnyAdmin, adminSession, route]);
 
   const runFirestoreAction = async (fn: () => Promise<void>) => {
     try {
@@ -376,27 +673,50 @@ export default function App() {
 
     const token = adminSessionRef.current?.token;
     if (!token) return;
-    await saveAdminWorkspace(token, nextWorkspace);
+    adminSaveInFlightRef.current += 1;
+    try {
+      const saved = await saveAdminWorkspace(
+        token,
+        nextWorkspace,
+        adminWorkspaceUpdatedAtRef.current
+      );
+      if (saved.updatedAt) {
+        adminWorkspaceUpdatedAtRef.current = saved.updatedAt;
+      }
+      if (saved.animals || saved.appointments) {
+        applyAdminWorkspaceState({
+          ...nextWorkspace,
+          animals: saved.animals ?? nextWorkspace.animals,
+          appointments: saved.appointments ?? nextWorkspace.appointments,
+        });
+      }
+    } finally {
+      adminSaveInFlightRef.current = Math.max(0, adminSaveInFlightRef.current - 1);
+    }
   };
 
-  // Super-User Admin Auth handler
+  // Multi-role Admin Auth handler (admin + vetcareadm)
   const handleAdminAuthSuccess = async (session: AdminSessionInfo) => {
     await signOutGoogleDrive();
     setFirebaseUser(null);
     setPendingGoogleUser(null);
     setHasCompletedProfile(false);
     setCloudFiles([]);
+    firestoreAnimalsRef.current = [];
+    firestoreAppointmentsRef.current = [];
+    latestClinicSyncRef.current = null;
     setAdminSession(session);
     adminSessionRef.current = session;
     setAuthNotice('');
 
     try {
       const workspace = await fetchAdminWorkspace(session.token);
+      adminWorkspaceUpdatedAtRef.current = workspace.updatedAt;
       applyAdminWorkspaceState({
         profile: {
           ...workspace.profile,
-          id: 'admin',
-          login: 'admin',
+          id: session.username,
+          login: session.username,
           nome: workspace.profile?.nome || session.nome,
           cargo: workspace.profile?.cargo || session.cargo,
         },
@@ -407,11 +727,12 @@ export default function App() {
         notifications: workspace.notifications ?? [],
       });
     } catch {
+      adminWorkspaceUpdatedAtRef.current = undefined;
       applyAdminWorkspaceState({
         profile: {
           ...DEFAULT_USER,
-          id: 'admin',
-          login: 'admin',
+          id: session.username,
+          login: session.username,
           nome: session.nome,
           cargo: session.cargo,
         },
@@ -423,8 +744,9 @@ export default function App() {
       });
     }
 
-    setActiveTab('admin-contas');
-    setIntendedTab('admin-contas');
+    const defaultTab: DashboardTab = session.role === 'superadmin' ? 'admin-contas' : 'inicio';
+    setActiveTab(defaultTab);
+    setIntendedTab(defaultTab);
     setRoute('app');
   };
 
@@ -436,6 +758,15 @@ export default function App() {
         setAdminSession(null);
         adminSessionRef.current = null;
       }
+      firestoreAnimalsRef.current = [];
+      firestoreAppointmentsRef.current = [];
+      latestClinicSyncRef.current = null;
+      adminWorkspaceUpdatedAtRef.current = undefined;
+      setAnimals([]);
+      setTutors([]);
+      setStock([]);
+      setAppointments([]);
+      setNotifications([]);
       setFirebaseUser(fbUser);
       setAuthNotice('');
 
@@ -471,7 +802,7 @@ export default function App() {
       setPendingGoogleUser(null);
       setHasCompletedProfile(true);
       setUser(result.profile);
-      const safeTarget = intendedTab === 'admin-contas' ? 'inicio' : intendedTab;
+      const safeTarget = clampTabForRole(intendedTab, 'user');
       setActiveTab(safeTarget);
       setIntendedTab('inicio');
       setWorkspaceTrigger((n) => n + 1);
@@ -505,6 +836,15 @@ export default function App() {
         setAdminSession(null);
         adminSessionRef.current = null;
       }
+      firestoreAnimalsRef.current = [];
+      firestoreAppointmentsRef.current = [];
+      latestClinicSyncRef.current = null;
+      adminWorkspaceUpdatedAtRef.current = undefined;
+      setAnimals([]);
+      setTutors([]);
+      setStock([]);
+      setAppointments([]);
+      setNotifications([]);
 
       const result = await resolveAndVerifyUserSession(fbUser, profileData);
 
@@ -533,7 +873,7 @@ export default function App() {
       setFirebaseUser(fbUser);
       setUser(result.profile);
       setAuthNotice('');
-      const safeTarget = intendedTab === 'admin-contas' ? 'inicio' : intendedTab;
+      const safeTarget = clampTabForRole(intendedTab, 'user');
       setActiveTab(safeTarget);
       setIntendedTab('inicio');
       setWorkspaceTrigger((n) => n + 1);
@@ -545,14 +885,15 @@ export default function App() {
   };
 
   const handleRequestPanelAccess = (targetTab: DashboardTab = 'inicio') => {
-    if (isSuperAdmin && adminSession) {
+    if (isAnyAdmin && adminSession) {
       setAuthNotice('');
-      setActiveTab(targetTab === 'inicio' ? 'admin-contas' : targetTab);
+      const fallback = isSuperAdmin && targetTab === 'inicio' ? 'admin-contas' : targetTab;
+      setActiveTab(clampTabForRole(fallback, currentRole));
       setRoute('app');
       return;
     }
 
-    const safeTarget = targetTab === 'admin-contas' ? 'inicio' : targetTab;
+    const safeTarget = clampTabForRole(targetTab, 'user');
 
     if (
       authReady &&
@@ -614,6 +955,10 @@ export default function App() {
     setAuthNotice('');
     setActiveTab('inicio');
     setIntendedTab('inicio');
+    firestoreAnimalsRef.current = [];
+    firestoreAppointmentsRef.current = [];
+    latestClinicSyncRef.current = null;
+    adminWorkspaceUpdatedAtRef.current = undefined;
     setCloudFiles([]);
     setUser(DEFAULT_USER);
     setAnimals([]);
@@ -624,32 +969,29 @@ export default function App() {
     setRoute('login');
   };
 
-  const handleResetDemoData = async () => {
-    if (isSuperAdmin && adminSession) {
-      const workspace = await resetAdminWorkspace(adminSession.token);
-      applyAdminWorkspaceState({
-        profile: workspace.profile,
-        animals: workspace.animals,
-        tutors: workspace.tutors,
-        stock: workspace.stock,
-        appointments: workspace.appointments,
-        notifications: workspace.notifications,
-      });
-      return;
-    }
-    if (!firebaseUser) return;
-    await resetUserWorkspaceToDefaults(firebaseUser.uid);
-  };
-
   const handleUpdateUser = async (updatedUser: UserAccount) => {
-    if (isSuperAdmin && adminSession) {
+    if (isAnyAdmin && adminSession) {
       await persistAdminWorkspace({ profile: updatedUser });
       return;
     }
     if (firebaseUser) {
       await updateUserProfile(firebaseUser.uid, updatedUser);
+      userRef.current = updatedUser;
       setUser(updatedUser);
+      void upsertOwnTutorRecord(firebaseUser.uid, updatedUser).catch(() => undefined);
       void registerUserInServerDirectory(firebaseUser, updatedUser);
+      void syncClinicRecords(firebaseUser, {
+        animals: firestoreAnimalsRef.current.filter(
+          (a) => !CLIENT_EXCLUDED_ANIMAL_IDS.has(a.id) && (!a.ownerUid || a.ownerUid === firebaseUser.uid)
+        ),
+        appointments: firestoreAppointmentsRef.current.filter(
+          (c) =>
+            !CLIENT_EXCLUDED_APPOINTMENT_IDS.has(c.id) &&
+            (!c.ownerUid || c.ownerUid === firebaseUser.uid)
+        ),
+        ownerNome: resolveRegularUserNome(updatedUser, firebaseUser),
+        ownerProfile: updatedUser,
+      });
       return;
     }
     setUser(updatedUser);
@@ -662,7 +1004,7 @@ export default function App() {
 
   // Animal handlers
   const handleAddAnimal = async (animal: Omit<Animal, 'id'>) => {
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       await runFirestoreAction(() =>
         persistAdminWorkspace({
           animals: [{ id: `ani-${Date.now()}`, ...animal }, ...adminWorkspaceRef.current.animals],
@@ -671,14 +1013,53 @@ export default function App() {
       return;
     }
     if (firebaseUser) {
-      await runFirestoreAction(() => createAnimalRecord(firebaseUser.uid, animal));
+      await runFirestoreAction(async () => {
+        const clientNome = resolveRegularUserNome(userRef.current, firebaseUser);
+        const clientTutorId = getClientTutorId(firebaseUser.uid);
+        void upsertOwnTutorRecord(firebaseUser.uid, {
+          ...userRef.current,
+          nome: clientNome,
+        }).catch(() => undefined);
+
+        const enriched: Omit<Animal, 'id'> = {
+          ...animal,
+          tutorId: clientTutorId,
+          tutorNome: clientNome,
+          ownerUid: firebaseUser.uid,
+          ownerNome: clientNome,
+          ownerEmail: firebaseUser.email ?? userRef.current.login,
+        };
+        const createdId = await createAnimalRecord(firebaseUser.uid, enriched);
+        const createdAnimal: Animal = { id: createdId, ...enriched };
+        const synced = await upsertSharedAnimal(
+          firebaseUser,
+          createdAnimal,
+          clientNome,
+          { ...userRef.current, nome: clientNome }
+        );
+        if (synced && latestClinicSyncRef.current) {
+          latestClinicSyncRef.current = {
+            ...latestClinicSyncRef.current,
+            animals: [
+              synced,
+              ...latestClinicSyncRef.current.animals.filter((a) => a.id !== synced.id),
+            ],
+          };
+          applyMergedRegularRecords(
+            firestoreAnimalsRef.current,
+            firestoreAppointmentsRef.current,
+            latestClinicSyncRef.current,
+            firebaseUser.uid
+          );
+        }
+      });
       return;
     }
     setAnimals((prev) => [{ id: `ani-${Date.now()}`, ...animal }, ...prev]);
   };
 
   const handleUpdateAnimal = async (updated: Animal) => {
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       await runFirestoreAction(() =>
         persistAdminWorkspace({
           animals: adminWorkspaceRef.current.animals.map((a) => (a.id === updated.id ? updated : a)),
@@ -687,14 +1068,63 @@ export default function App() {
       return;
     }
     if (firebaseUser) {
-      await runFirestoreAction(() => updateAnimalRecord(firebaseUser.uid, updated));
+      const existingTarget = animals.find((a) => a.id === updated.id);
+      if (
+        CLIENT_EXCLUDED_ANIMAL_IDS.has(updated.id) ||
+        !existingTarget ||
+        existingTarget.ownerUid !== firebaseUser.uid ||
+        (updated.ownerUid && updated.ownerUid !== firebaseUser.uid)
+      ) {
+        throw new Error('Você só pode editar animais cadastrados por você.');
+      }
+      await runFirestoreAction(async () => {
+        const clientNome = resolveRegularUserNome(userRef.current, firebaseUser);
+        const clientTutorId = getClientTutorId(firebaseUser.uid);
+        void upsertOwnTutorRecord(firebaseUser.uid, {
+          ...userRef.current,
+          nome: clientNome,
+        }).catch(() => undefined);
+
+        const resolvedTutorNome = !isGenericClinicName(updated.tutorNome)
+          ? updated.tutorNome
+          : clientNome;
+        const enriched: Animal = {
+          ...updated,
+          tutorId: updated.tutorId || clientTutorId,
+          tutorNome: resolvedTutorNome,
+          ownerUid: firebaseUser.uid,
+          ownerNome: clientNome,
+          ownerEmail: firebaseUser.email || userRef.current.login,
+        };
+        await updateAnimalRecord(firebaseUser.uid, enriched);
+        const synced = await upsertSharedAnimal(
+          firebaseUser,
+          enriched,
+          clientNome,
+          { ...userRef.current, nome: clientNome }
+        );
+        if (synced && latestClinicSyncRef.current) {
+          latestClinicSyncRef.current = {
+            ...latestClinicSyncRef.current,
+            animals: latestClinicSyncRef.current.animals.map((a) =>
+              a.id === synced.id ? synced : a
+            ),
+          };
+          applyMergedRegularRecords(
+            firestoreAnimalsRef.current,
+            firestoreAppointmentsRef.current,
+            latestClinicSyncRef.current,
+            firebaseUser.uid
+          );
+        }
+      });
       return;
     }
     setAnimals((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
   };
 
   const handleDeleteAnimal = async (id: string) => {
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       await runFirestoreAction(() =>
         persistAdminWorkspace({
           animals: adminWorkspaceRef.current.animals.filter((a) => a.id !== id),
@@ -703,7 +1133,30 @@ export default function App() {
       return;
     }
     if (firebaseUser) {
-      await runFirestoreAction(() => deleteAnimalRecord(firebaseUser.uid, id));
+      const target = animals.find((a) => a.id === id);
+      if (
+        CLIENT_EXCLUDED_ANIMAL_IDS.has(id) ||
+        !target ||
+        target.ownerUid !== firebaseUser.uid
+      ) {
+        return;
+      }
+      await runFirestoreAction(async () => {
+        await deleteAnimalRecord(firebaseUser.uid, id);
+        await deleteSharedAnimal(firebaseUser, id);
+        if (latestClinicSyncRef.current) {
+          latestClinicSyncRef.current = {
+            ...latestClinicSyncRef.current,
+            animals: latestClinicSyncRef.current.animals.filter((a) => a.id !== id),
+          };
+          applyMergedRegularRecords(
+            firestoreAnimalsRef.current,
+            firestoreAppointmentsRef.current,
+            latestClinicSyncRef.current,
+            firebaseUser.uid
+          );
+        }
+      });
       return;
     }
     setAnimals((prev) => prev.filter((a) => a.id !== id));
@@ -711,7 +1164,7 @@ export default function App() {
 
   // Tutor handlers
   const handleAddTutor = async (tutor: Omit<Tutor, 'id'>) => {
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       await runFirestoreAction(() =>
         persistAdminWorkspace({
           tutors: [{ id: `tut-${Date.now()}`, ...tutor }, ...adminWorkspaceRef.current.tutors],
@@ -727,7 +1180,7 @@ export default function App() {
   };
 
   const handleUpdateTutor = async (updated: Tutor) => {
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       await runFirestoreAction(() =>
         persistAdminWorkspace({
           tutors: adminWorkspaceRef.current.tutors.map((t) => (t.id === updated.id ? updated : t)),
@@ -749,7 +1202,7 @@ export default function App() {
   };
 
   const handleDeleteTutor = async (id: string) => {
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       await runFirestoreAction(() =>
         persistAdminWorkspace({
           tutors: adminWorkspaceRef.current.tutors.filter((t) => t.id !== id),
@@ -772,7 +1225,7 @@ export default function App() {
 
   // Stock handlers
   const handleAddStockItem = async (item: Omit<StockItem, 'id'>) => {
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       await runFirestoreAction(() =>
         persistAdminWorkspace({
           stock: [{ id: `est-${Date.now()}`, ...item }, ...adminWorkspaceRef.current.stock],
@@ -788,7 +1241,7 @@ export default function App() {
   };
 
   const handleUpdateStockItem = async (updated: StockItem) => {
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       await runFirestoreAction(() =>
         persistAdminWorkspace({
           stock: adminWorkspaceRef.current.stock.map((s) => (s.id === updated.id ? updated : s)),
@@ -804,7 +1257,7 @@ export default function App() {
   };
 
   const handleDeleteStockItem = async (id: string) => {
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       await runFirestoreAction(() =>
         persistAdminWorkspace({
           stock: adminWorkspaceRef.current.stock.filter((s) => s.id !== id),
@@ -822,7 +1275,7 @@ export default function App() {
   const handleAdjustQuantity = (id: string, delta: number) => {
     if (delta === 0) return;
 
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       const nextStock = adminWorkspaceRef.current.stock.map((s) =>
         s.id === id ? { ...s, quantidade: Math.max(0, s.quantidade + delta) } : s
       );
@@ -863,7 +1316,7 @@ export default function App() {
 
   // Appointment handlers
   const handleAddAppointment = async (item: Omit<Appointment, 'id'>) => {
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       await runFirestoreAction(() =>
         persistAdminWorkspace({
           appointments: [
@@ -875,14 +1328,121 @@ export default function App() {
       return;
     }
     if (firebaseUser) {
-      await runFirestoreAction(() => createAppointmentRecord(firebaseUser.uid, item));
+      const ownAnimal = animals.find(
+        (a) =>
+          a.id === item.animalId &&
+          !CLIENT_EXCLUDED_ANIMAL_IDS.has(a.id) &&
+          a.ownerUid === firebaseUser.uid
+      );
+      if (!ownAnimal) {
+        throw new Error('Você só pode agendar consultas para animais cadastrados por você.');
+      }
+      await runFirestoreAction(async () => {
+        const clientNome = resolveRegularUserNome(userRef.current, firebaseUser);
+        const enriched: Omit<Appointment, 'id'> = {
+          ...item,
+          tutorNome: !isGenericClinicName(ownAnimal.tutorNome)
+            ? ownAnimal.tutorNome
+            : !isGenericClinicName(item.tutorNome)
+            ? item.tutorNome
+            : clientNome,
+          ownerUid: firebaseUser.uid,
+          ownerNome: clientNome,
+          ownerEmail: firebaseUser.email ?? userRef.current.login,
+        };
+        const createdId = await createAppointmentRecord(firebaseUser.uid, enriched);
+        const createdAppt: Appointment = { id: createdId, ...enriched };
+        const synced = await upsertSharedAppointment(
+          firebaseUser,
+          createdAppt,
+          clientNome
+        );
+        if (synced && latestClinicSyncRef.current) {
+          latestClinicSyncRef.current = {
+            ...latestClinicSyncRef.current,
+            appointments: [
+              synced,
+              ...latestClinicSyncRef.current.appointments.filter((c) => c.id !== synced.id),
+            ],
+          };
+          applyMergedRegularRecords(
+            firestoreAnimalsRef.current,
+            firestoreAppointmentsRef.current,
+            latestClinicSyncRef.current,
+            firebaseUser.uid
+          );
+        }
+      });
       return;
     }
     setAppointments((prev) => [{ id: `con-${Date.now()}`, ...item }, ...prev]);
   };
 
+  const handleUpdateAppointment = async (updated: Appointment) => {
+    if (isAnyAdmin) {
+      await runFirestoreAction(() =>
+        persistAdminWorkspace({
+          appointments: adminWorkspaceRef.current.appointments.map((c) =>
+            c.id === updated.id ? updated : c
+          ),
+        })
+      );
+      return;
+    }
+    if (firebaseUser) {
+      const existingTarget = appointments.find((c) => c.id === updated.id);
+      const ownAnimal = animals.find(
+        (a) =>
+          a.id === updated.animalId &&
+          !CLIENT_EXCLUDED_ANIMAL_IDS.has(a.id) &&
+          a.ownerUid === firebaseUser.uid
+      );
+      if (
+        CLIENT_EXCLUDED_APPOINTMENT_IDS.has(updated.id) ||
+        !existingTarget ||
+        existingTarget.ownerUid !== firebaseUser.uid ||
+        (updated.ownerUid && updated.ownerUid !== firebaseUser.uid)
+      ) {
+        throw new Error('Você só pode editar consultas agendadas por você.');
+      }
+      if (!ownAnimal) {
+        throw new Error('Você só pode vincular consultas a animais cadastrados por você.');
+      }
+      await runFirestoreAction(async () => {
+        const clientNome = resolveRegularUserNome(userRef.current, firebaseUser);
+        const enriched: Appointment = {
+          ...updated,
+          tutorNome: !isGenericClinicName(ownAnimal.tutorNome)
+            ? ownAnimal.tutorNome
+            : !isGenericClinicName(updated.tutorNome)
+            ? updated.tutorNome
+            : clientNome,
+          ownerUid: firebaseUser.uid,
+          ownerNome: clientNome,
+          ownerEmail: firebaseUser.email || userRef.current.login,
+        };
+        await updateAppointmentRecord(firebaseUser.uid, enriched);
+        const synced = await updateSharedAppointment(firebaseUser, enriched, clientNome);
+        if (synced && latestClinicSyncRef.current) {
+          latestClinicSyncRef.current = {
+            ...latestClinicSyncRef.current,
+            appointments: latestClinicSyncRef.current.appointments.map((c) =>
+              c.id === synced.id ? synced : c
+            ),
+          };
+          applyMergedRegularRecords(
+            firestoreAnimalsRef.current,
+            firestoreAppointmentsRef.current,
+            latestClinicSyncRef.current,
+            firebaseUser.uid
+          );
+        }
+      });
+    }
+  };
+
   const handleUpdateAppointmentStatus = (id: string, status: StatusConsulta) => {
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       void runFirestoreAction(() =>
         persistAdminWorkspace({
           appointments: adminWorkspaceRef.current.appointments.map((c) =>
@@ -893,14 +1453,39 @@ export default function App() {
       return;
     }
     if (firebaseUser) {
-      void runFirestoreAction(() => updateAppointmentStatusRecord(firebaseUser.uid, id, status));
+      const target = appointments.find((c) => c.id === id);
+      if (
+        CLIENT_EXCLUDED_APPOINTMENT_IDS.has(id) ||
+        !target ||
+        target.ownerUid !== firebaseUser.uid
+      ) {
+        return;
+      }
+      void runFirestoreAction(async () => {
+        await updateAppointmentStatusRecord(firebaseUser.uid, id, status);
+        await updateSharedAppointmentStatus(firebaseUser, id, status);
+        if (latestClinicSyncRef.current) {
+          latestClinicSyncRef.current = {
+            ...latestClinicSyncRef.current,
+            appointments: latestClinicSyncRef.current.appointments.map((c) =>
+              c.id === id ? { ...c, status } : c
+            ),
+          };
+          applyMergedRegularRecords(
+            firestoreAnimalsRef.current,
+            firestoreAppointmentsRef.current,
+            latestClinicSyncRef.current,
+            firebaseUser.uid
+          );
+        }
+      });
       return;
     }
     setAppointments((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
   };
 
   const handleDeleteAppointment = (id: string) => {
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       void runFirestoreAction(() =>
         persistAdminWorkspace({
           appointments: adminWorkspaceRef.current.appointments.filter((c) => c.id !== id),
@@ -909,7 +1494,30 @@ export default function App() {
       return;
     }
     if (firebaseUser) {
-      void runFirestoreAction(() => deleteAppointmentRecord(firebaseUser.uid, id));
+      const target = appointments.find((c) => c.id === id);
+      if (
+        CLIENT_EXCLUDED_APPOINTMENT_IDS.has(id) ||
+        !target ||
+        target.ownerUid !== firebaseUser.uid
+      ) {
+        return;
+      }
+      void runFirestoreAction(async () => {
+        await deleteAppointmentRecord(firebaseUser.uid, id);
+        await deleteSharedAppointment(firebaseUser, id);
+        if (latestClinicSyncRef.current) {
+          latestClinicSyncRef.current = {
+            ...latestClinicSyncRef.current,
+            appointments: latestClinicSyncRef.current.appointments.filter((c) => c.id !== id),
+          };
+          applyMergedRegularRecords(
+            firestoreAnimalsRef.current,
+            firestoreAppointmentsRef.current,
+            latestClinicSyncRef.current,
+            firebaseUser.uid
+          );
+        }
+      });
       return;
     }
     setAppointments((prev) => prev.filter((c) => c.id !== id));
@@ -917,7 +1525,7 @@ export default function App() {
 
   // Notifications
   const handleMarkAllRead = () => {
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       void runFirestoreAction(() =>
         persistAdminWorkspace({
           notifications: adminWorkspaceRef.current.notifications.map((n) => ({ ...n, lida: true })),
@@ -933,7 +1541,7 @@ export default function App() {
   };
 
   const handleClickNotification = (notif: ClinicNotification) => {
-    if (isSuperAdmin) {
+    if (isAnyAdmin) {
       void runFirestoreAction(() =>
         persistAdminWorkspace({
           notifications: adminWorkspaceRef.current.notifications.map((n) =>
@@ -948,7 +1556,7 @@ export default function App() {
         prev.map((n) => (n.id === notif.id ? { ...n, lida: true } : n))
       );
     }
-    setActiveTab(notif.targetTab === 'admin-contas' && !isSuperAdmin ? 'inicio' : notif.targetTab);
+    setActiveTab(clampTabForRole(notif.targetTab, currentRole));
   };
 
   const hasValidRegularSession =
@@ -958,7 +1566,7 @@ export default function App() {
     hasCompletedProfile &&
     !pendingGoogleUser;
 
-  const hasValidAppSession = isSuperAdmin || hasValidRegularSession;
+  const hasValidAppSession = isAnyAdmin || hasValidRegularSession;
 
   if (route === 'landing') {
     return (
@@ -985,6 +1593,8 @@ export default function App() {
         authenticatedEmail={
           isSuperAdmin
             ? 'admin (Super Usuário)'
+            : isClinicAdmin
+            ? 'vetcareadm (Admin Clínica)'
             : hasValidRegularSession
             ? firebaseUser?.email || firebaseUser?.displayName || null
             : null
@@ -994,8 +1604,7 @@ export default function App() {
           if (isSuperAdmin) {
             setActiveTab('admin-contas');
           } else {
-            const safeTarget = intendedTab === 'admin-contas' ? 'inicio' : intendedTab;
-            setActiveTab(safeTarget);
+            setActiveTab(clampTabForRole(intendedTab, currentRole));
           }
           setIntendedTab('inicio');
           setRoute('app');
@@ -1025,7 +1634,7 @@ export default function App() {
     );
   }
 
-  if (!isSuperAdmin && firebaseUser && !firebaseUser.emailVerified) {
+  if (!isAnyAdmin && firebaseUser && !firebaseUser.emailVerified) {
     return (
       <EmailVerificationView
         firebaseUser={firebaseUser}
@@ -1039,7 +1648,7 @@ export default function App() {
     );
   }
 
-  if (!isSuperAdmin && authReady && firebaseUser && pendingGoogleUser) {
+  if (!isAnyAdmin && authReady && firebaseUser && pendingGoogleUser) {
     return (
       <RegisterView
         pendingGoogleUser={pendingGoogleUser}
@@ -1054,7 +1663,7 @@ export default function App() {
 
   if (
     route === 'app' &&
-    !isSuperAdmin &&
+    !isAnyAdmin &&
     (!authReady || (firebaseUser && profileLoading && !hasCompletedProfile))
   ) {
     return (
@@ -1097,25 +1706,36 @@ export default function App() {
   }
 
   const handleSelectTab = (tab: DashboardTab) => {
-    if (tab === 'admin-contas' && !isSuperAdmin) {
-      setActiveTab('inicio');
-      return;
-    }
-    setActiveTab(tab);
+    setActiveTab(clampTabForRole(tab, currentRole));
   };
+
+  const safeActiveTab = clampTabForRole(activeTab, currentRole);
+  const clientUid = !isAnyAdmin ? firebaseUser?.uid : undefined;
+  const scopedAnimals = isAnyAdmin
+    ? animals
+    : clientUid
+    ? animals.filter((a) => !CLIENT_EXCLUDED_ANIMAL_IDS.has(a.id) && a.ownerUid === clientUid)
+    : [];
+  const scopedAppointments = isAnyAdmin
+    ? appointments
+    : clientUid
+    ? appointments.filter(
+        (c) => !CLIENT_EXCLUDED_APPOINTMENT_IDS.has(c.id) && c.ownerUid === clientUid
+      )
+    : [];
 
   return (
     <AppShell
-      activeTab={activeTab}
+      activeTab={safeActiveTab}
       onSelectTab={handleSelectTab}
       onLogout={() => void handleLogout()}
       user={user}
-      isSuperAdmin={isSuperAdmin}
+      userRole={currentRole}
       notifications={notifications}
       onMarkAllRead={handleMarkAllRead}
       onClickNotification={handleClickNotification}
     >
-      {activeTab === 'admin-contas' && isSuperAdmin && adminSession && (
+      {safeActiveTab === 'admin-contas' && isSuperAdmin && adminSession && (
         <AdminContasView
           adminSession={adminSession}
           onAdminSessionExpired={() => {
@@ -1128,28 +1748,34 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'inicio' && (
+      {safeActiveTab === 'inicio' && (
         <DashboardHome
-          totalAnimais={animals.length}
+          totalAnimais={scopedAnimals.length}
           totalTutores={tutors.length}
-          consultasHoje={appointments.filter((a) => a.status !== 'Cancelada').length}
-          proximasConsultas={appointments.filter((a) => a.status !== 'Cancelada')}
+          consultasHoje={scopedAppointments.filter((a) => a.status !== 'Cancelada').length}
+          proximasConsultas={scopedAppointments.filter((a) => a.status !== 'Cancelada')}
+          showTutorsCard={isAnyAdmin}
           onNavigate={handleSelectTab}
         />
       )}
 
-      {activeTab === 'animais' && (
+      {safeActiveTab === 'animais' && (
         <AnimaisView
-          animals={animals}
-          tutors={tutors}
+          animals={scopedAnimals}
+          tutors={isAnyAdmin ? tutors : []}
           firebaseUser={firebaseUser}
+          canManageTutors={isAnyAdmin}
+          defaultTutorName={isAnyAdmin ? '' : resolveRegularUserNome(user, firebaseUser)}
+          ownTutorId={!isAnyAdmin && firebaseUser ? getClientTutorId(firebaseUser.uid) : ''}
+          isAdminView={isAnyAdmin}
+          currentUserId={clientUid}
           onAddAnimal={handleAddAnimal}
           onUpdateAnimal={handleUpdateAnimal}
           onDeleteAnimal={handleDeleteAnimal}
         />
       )}
 
-      {activeTab === 'tutores' && (
+      {safeActiveTab === 'tutores' && isAnyAdmin && (
         <TutoresView
           tutors={tutors}
           currentUser={user}
@@ -1160,7 +1786,7 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'estoque' && (
+      {safeActiveTab === 'estoque' && isAnyAdmin && (
         <EstoqueView
           items={stock}
           onAddItem={handleAddStockItem}
@@ -1170,17 +1796,20 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'consultas' && (
+      {safeActiveTab === 'consultas' && (
         <ConsultasView
-          appointments={appointments}
-          animals={animals}
+          appointments={scopedAppointments}
+          animals={scopedAnimals}
+          isAdminView={isAnyAdmin}
+          currentUserId={clientUid}
           onAddAppointment={handleAddAppointment}
+          onUpdateAppointment={handleUpdateAppointment}
           onUpdateStatus={handleUpdateAppointmentStatus}
           onDeleteAppointment={handleDeleteAppointment}
         />
       )}
 
-      {activeTab === 'relatorios' && (
+      {safeActiveTab === 'relatorios' && isAnyAdmin && (
         <RelatoriosView
           animals={animals}
           tutors={tutors}
@@ -1189,10 +1818,11 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'drive' && (
+      {safeActiveTab === 'drive' && isAnyAdmin && (
         <DriveView
           firebaseUser={firebaseUser}
-          isSuperAdmin={isSuperAdmin}
+          isSuperAdmin={isAnyAdmin}
+          adminUsername={adminSession?.username}
           cloudFiles={cloudFiles}
           animals={animals}
           tutors={tutors}
@@ -1202,14 +1832,14 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'configuracoes' && (
+      {safeActiveTab === 'configuracoes' && (
         <ConfiguracoesView
           user={user}
           firebaseUser={firebaseUser}
-          isSuperAdmin={isSuperAdmin}
+          isSuperAdmin={isAnyAdmin}
+          adminUsername={adminSession?.username}
           onUpdateUser={handleUpdateUser}
           onConnectGoogle={handleConnectGoogleFromSettings}
-          onResetDemoData={handleResetDemoData}
         />
       )}
     </AppShell>

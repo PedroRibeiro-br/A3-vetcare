@@ -11,12 +11,15 @@ export type DashboardTab =
   | 'configuracoes'
   | 'admin-contas';
 
+export type AdminUsername = 'admin' | 'vetcareadm';
+export type AdminRole = 'superadmin' | 'clinic_admin';
+
 export interface AdminSessionInfo {
   token: string;
-  username: 'admin';
+  username: AdminUsername;
   nome: string;
   cargo: string;
-  role: 'superadmin';
+  role: AdminRole;
 }
 
 export interface ManagedAccountRecord {
@@ -28,6 +31,7 @@ export interface ManagedAccountRecord {
   cargo: string;
   role: 'user';
   status: 'active' | 'blocked';
+  emailVerified?: boolean;
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string;
@@ -36,7 +40,9 @@ export interface ManagedAccountRecord {
 export interface AdminSetupStatus {
   configured: boolean;
   usesEnvPasscode: boolean;
-  adminLogin: 'admin';
+  adminLogin: AdminUsername;
+  superAdminConfigured?: boolean;
+  clinicAdminConfigured?: boolean;
   totalUsers: number;
   lastResetAt: string;
 }
@@ -86,6 +92,10 @@ export interface Animal {
   pesoKg: string;
   porte: PorteTipo;
   fotoUrl?: string;
+  ownerUid?: string;
+  ownerNome?: string;
+  ownerEmail?: string;
+  updatedAt?: string;
 }
 
 export interface Tutor {
@@ -125,6 +135,10 @@ export interface Appointment {
   veterinario: string;
   status: StatusConsulta;
   observacoes?: string;
+  ownerUid?: string;
+  ownerNome?: string;
+  ownerEmail?: string;
+  updatedAt?: string;
 }
 
 export interface ClinicNotification {

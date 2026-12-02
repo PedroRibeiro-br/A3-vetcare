@@ -20,6 +20,7 @@ import {
   validateNomeCompleto,
   validatePhoneBr11,
 } from '../utils/validation';
+import { registerUserInServerDirectory } from './adminApiService';
 import { auth } from './firebase';
 
 const PENDING_PROFILE_PREFIX = 'vetcare_pending_profile_';
@@ -159,6 +160,9 @@ export async function registerWithFirebaseEmail(
     await updateProfile(cred.user, { displayName: formattedProfile.nome });
 
     savePendingRegistrationProfile(cred.user.uid, formattedProfile);
+
+    // Register immediately in server directory so Super Admin always displays newly registered users
+    void registerUserInServerDirectory(cred.user, formattedProfile);
 
     try {
       await sendEmailVerification(cred.user);
