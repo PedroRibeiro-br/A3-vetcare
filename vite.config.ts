@@ -9,7 +9,7 @@ import { defineConfig } from 'vite';
 const projectDir = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
-  base: '/A3-Vetcare-equipe-2/',
+  base: '/',
 
   plugins: [
     react(),
